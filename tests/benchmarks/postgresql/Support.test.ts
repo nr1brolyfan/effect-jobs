@@ -1,20 +1,30 @@
-import assert from "node:assert/strict"
-import { test } from "vitest"
+import { Array } from "effect"
+import { expect, test } from "vitest"
 import { plan } from "./Support.ts"
 
 test("requires explicit execution and bounds the workload", () => {
-  assert.equal(plan([]).run, false)
-  assert.deepEqual(plan(["--run", "--smoke"]), { run: true, duration: 5, rate: 20, workers: 3, total: 100 })
+  expect(plan([]).run).toBe(false)
 
-  for (const args of [
-    ["--url", "foreign"],
-    ["--rate", "NaN"],
-    ["--duration", "Infinity"],
-    ["--duration", "0"],
-    ["--rate", "0.5"],
-    ["--workers", "9"],
-    ["--duration", "3600", "--rate", "500"]
-  ]) {
-    assert.throws(() => plan(args))
-  }
+  expect(plan(["--run", "--smoke"])).toStrictEqual({
+    run: true,
+    duration: 5,
+    rate: 20,
+    workers: 3,
+    total: 100
+  })
+
+  Array.forEach(
+    [
+      ["--url", "foreign"],
+      ["--rate", "NaN"],
+      ["--duration", "Infinity"],
+      ["--duration", "0"],
+      ["--rate", "0.5"],
+      ["--workers", "9"],
+      ["--duration", "3600", "--rate", "500"]
+    ],
+    (args) => {
+      expect(() => plan(args)).toThrow()
+    }
+  )
 })

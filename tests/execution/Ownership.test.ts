@@ -1,6 +1,5 @@
-import assert from "node:assert/strict"
-import { expect, it } from "@effect/vitest"
-import { Effect, Fiber, Layer, Schema, Stream } from "effect"
+import { assert, expect, it } from "@effect/vitest"
+import { Array as Arr, Effect, Fiber, Layer, Order, Ref, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import * as Model from "../../src/core/Model.js"
 import { Job, Jobs, Policy, Retry } from "../../src/index.js"
@@ -29,15 +28,11 @@ const prepare = Effect.gen(function* () {
   const claim = Effect.fnUntraced(function* (worker: string) {
     const [ready] = yield* storage.candidates([Work], 1)
 
-    if (!ready) {
-      return yield* Effect.die("Missing candidate")
-    }
+    assert.ok(ready, "Missing candidate")
 
     const claim = yield* storage.claim({ ticket: ready, worker, lease: 100 })
 
-    if (!claim) {
-      return yield* Effect.die("Missing claim")
-    }
+    assert.ok(claim, "Missing claim")
 
     return claim
   })
@@ -63,7 +58,7 @@ it.effect("fences stale owners at lease expiry and rejects a duplicate settlemen
     expect((yield* Effect.flip(storage.settle(current, success)))._tag).toBe("LeaseLost")
     expect(yield* handle.await).toBe("done")
 
-    expect((yield* Stream.runCollect(handle.events)).map((item) => item.action)).toEqual([
+    expect(Arr.map(yield* Stream.runCollect(handle.events), (item) => item.action)).toEqual([
       "Submitted",
       "Claimed",
       "Recovered",
@@ -77,11 +72,15 @@ it.effect("bounds recovery independently of handler retry and releases permits o
   Effect.gen(function* () {
     const { claim, storage, handle } = yield* prepare
 
-    for (const id of ["A", "B"]) {
-      yield* claim(id)
-      yield* TestClock.adjust(100)
-      expect(yield* storage.recover([Work], 1)).toBe(1)
-    }
+    yield* Effect.forEach(
+      ["A", "B"],
+      Effect.fnUntraced(function* (id: string) {
+        yield* claim(id)
+        yield* TestClock.adjust(100)
+        expect(yield* storage.recover([Work], 1)).toBe(1)
+      }),
+      { discard: true }
+    )
 
     expect(yield* Effect.flip(handle.await)).toMatchObject({ reason: "Recovery" })
     const second = yield* prepare
@@ -91,22 +90,15 @@ it.effect("bounds recovery independently of handler retry and releases permits o
 
 it.effect("permits one of many concurrent contenders and prevents duplicate invocations", () =>
   Effect.gen(function* () {
-    const seen: Array<string> = []
-
-    const handler = Work.handle((id) =>
-      Effect.sync(() => {
-        seen.push(id)
-
-        return id
-      })
-    )
+    const seen = yield* Ref.make<ReadonlyArray<string>>([])
+    const handler = Work.handle((id) => Ref.update(seen, Arr.append(id)).pipe(Effect.as(id)))
 
     const jobs = Array.from({ length: 60 }, (_, i) => `${i}`)
     yield* Effect.forEach(jobs, (id) => Work.submit(id), { concurrency: 5 })
     const compete = Jobs.drain({ limit: 30 }).pipe(Effect.provide(Jobs.worker(handler, { capacity: 5 })))
     yield* Effect.all([compete, compete, compete, compete], { concurrency: 4 })
     yield* compete
-    expect(seen.sort()).toEqual(jobs.sort())
+    expect(Arr.sort(yield* Ref.get(seen), Order.String)).toEqual(Arr.sort(jobs, Order.String))
   }).pipe(Effect.provide(layer))
 )
 

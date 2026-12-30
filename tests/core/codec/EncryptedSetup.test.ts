@@ -1,5 +1,17 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Cause, Context, Effect, Exit, Layer, Schema, SchemaGetter } from "effect"
+import {
+  Array,
+  Match,
+  MutableRef,
+  String,
+  Cause,
+  Context,
+  Effect,
+  Exit,
+  Layer,
+  Schema,
+  SchemaGetter
+} from "effect"
 import { Job, Jobs, Payload } from "../../../src/index.js"
 import { encryptionBoundary } from "../../../src/internal/codec/EncryptedBoundary.js"
 import { decodeJobPayload, encodeJobPayload } from "../../../src/JobPayloadCodec.js"
@@ -31,26 +43,29 @@ const expectSetupFailure = (
 ) => {
   expect(Exit.isFailure(exit)).toBe(true)
 
-  if (Exit.isFailure(exit)) {
-    expect(exit.cause.reasons).toHaveLength(1)
+  Exit.match(exit, {
+    onSuccess: () => undefined,
+    onFailure: (cause) => {
+      expect(cause.reasons).toHaveLength(1)
 
-    expect(exit.cause.reasons[0]).toMatchObject({
-      _tag: "Fail",
-      error: { _tag: "InvalidEncryptedSchema", reason }
-    })
+      expect(cause.reasons[0]).toMatchObject({
+        _tag: "Fail",
+        error: { _tag: "InvalidEncryptedSchema", reason }
+      })
 
-    expect(Cause.hasDies(exit.cause)).toBe(false)
-  }
+      expect(Cause.hasDies(cause)).toBe(false)
+    }
+  })
 }
 
 describe("lazy encrypted schema setup", () => {
   it.effect("reads options only on execution and reports invalid envelopes as typed failures", () =>
     Effect.gen(function* () {
-      let reads = 0
+      const reads = MutableRef.make(0)
 
       const options = {
         get schema() {
-          reads++
+          MutableRef.increment(reads)
 
           return Schema.String
         },
@@ -62,24 +77,33 @@ describe("lazy encrypted schema setup", () => {
       }
 
       const setup = Payload.encrypted(options)
-      expect(reads).toBe(0)
+      expect(MutableRef.get(reads)).toBe(0)
       expectSetupFailure(yield* Effect.exit(setup), "invalid-envelope")
-      expect(reads).toBe(1)
+      expect(MutableRef.get(reads)).toBe(1)
       expectSetupFailure(yield* Effect.exit(setup), "invalid-envelope")
-      expect(reads).toBe(2)
+      expect(MutableRef.get(reads)).toBe(2)
     })
   )
 
   it.effect("takes fresh execution snapshots while preserving captured methods and their receiver", () =>
     Effect.gen(function* () {
+      const envelope = MutableRef.make(Envelope)
+
+      const seal = MutableRef.make(function (this: { label: string }, value: string) {
+        return Effect.succeed({
+          ciphertext: `${this.label}:${value}`,
+          fingerprint: "first"
+        })
+      })
+
       const mutable = {
         ...codec,
         label: "receiver",
-        seal(this: { label: string }, value: string) {
-          return Effect.succeed({
-            ciphertext: `${this.label}:${value}`,
-            fingerprint: "first"
-          })
+        get seal() {
+          return MutableRef.get(seal)
+        },
+        get envelope() {
+          return MutableRef.get(envelope)
         }
       }
 
@@ -87,9 +111,9 @@ describe("lazy encrypted schema setup", () => {
       const setup = Payload.encrypted(options)
       const first = yield* setup
 
-      mutable.seal = function (value: string) {
+      MutableRef.set(seal, function (value: string) {
         return Effect.succeed({ ciphertext: `changed:${value}`, fingerprint: "second" })
-      }
+      })
 
       const second = yield* setup
       expect(first).not.toBe(second)
@@ -105,7 +129,7 @@ describe("lazy encrypted schema setup", () => {
         fingerprint: "second"
       })
 
-      mutable.envelope = Payload.protected(Envelope)
+      MutableRef.set(envelope, Payload.protected(Envelope))
       expectSetupFailure(yield* Effect.exit(setup), "nested-encryption")
 
       expect(yield* Schema.encodeEffect(first)("x")).toEqual({
@@ -113,7 +137,7 @@ describe("lazy encrypted schema setup", () => {
         fingerprint: "first"
       })
 
-      mutable.envelope = Envelope
+      MutableRef.set(envelope, Envelope)
       expect(Exit.isSuccess(yield* Effect.exit(setup))).toBe(true)
     })
   )
@@ -125,15 +149,20 @@ describe("lazy encrypted schema setup", () => {
       expect(encryptionBoundary(encrypted.annotate({ title: "copy" }).ast)).toBe("registered")
       expect(encryptionBoundary(encrypted.pipe(Schema.optionalKey).ast)).toBe("registered")
 
-      for (const schema of [
-        encrypted,
-        Schema.Struct({ value: encrypted.annotate({ title: "copy" }) }),
-        Schema.Array(encrypted),
-        Schema.Union([Schema.String, encrypted]),
-        Payload.protected(Envelope)
-      ]) {
-        expectSetupFailure(yield* failedSetup(schema), "nested-encryption")
-      }
+      yield* Effect.forEach(
+        [
+          encrypted,
+          Schema.Struct({ value: encrypted.annotate({ title: "copy" }) }),
+          Schema.Array(encrypted),
+          Schema.Union([Schema.String, encrypted]),
+          Payload.protected(Envelope)
+        ],
+        (schema) =>
+          Effect.gen(function* () {
+            expectSetupFailure(yield* failedSetup(schema), "nested-encryption")
+          }),
+        { discard: true }
+      )
 
       expectSetupFailure(yield* failedSetup(Schema.String, encrypted), "nested-encryption")
     })
@@ -158,19 +187,23 @@ describe("lazy encrypted schema setup", () => {
   it.effect("uses only the fingerprint of a root-checked encrypted envelope", () =>
     Effect.gen(function* () {
       const checkedEnvelope = Envelope.check(
-        Schema.makeFilter((value: typeof Envelope.Type) => value.ciphertext.startsWith("sealed-"))
+        Schema.makeFilter((value: typeof Envelope.Type) => String.startsWith(value.ciphertext, "sealed-"))
       )
 
-      let seals = 0
-      let opens = 0
+      const seals = MutableRef.make(0)
+      const opens = MutableRef.make(0)
 
       const encrypted = yield* Payload.encrypted({
         schema: Schema.String,
         codec: {
           envelope: checkedEnvelope,
-          seal: () => Effect.succeed({ ciphertext: `sealed-${++seals}`, fingerprint: "stable" }),
+          seal: () =>
+            Effect.succeed({
+              ciphertext: `sealed-${MutableRef.incrementAndGet(seals)}`,
+              fingerprint: "stable"
+            }),
           open: () => {
-            opens++
+            MutableRef.increment(opens)
 
             return Effect.succeed("fixture")
           }
@@ -198,7 +231,7 @@ describe("lazy encrypted schema setup", () => {
         reason: "invalid-schema"
       })
 
-      expect(opens).toBe(1)
+      expect(MutableRef.get(opens)).toBe(1)
     })
   )
 
@@ -259,54 +292,62 @@ describe("lazy encrypted schema setup", () => {
 
   it.effect("rejects unsupported envelopes and suspended domains without evaluating recursion", () =>
     Effect.gen(function* () {
-      let suspended = 0
+      const suspended = MutableRef.make(0)
 
       const recursive = Schema.suspend(() => {
-        suspended++
+        MutableRef.increment(suspended)
 
         return Schema.String
       })
 
       expectSetupFailure(yield* failedSetup(recursive), "recursive-schema")
-      expect(suspended).toBe(0)
+      expect(MutableRef.get(suspended)).toBe(0)
 
-      for (const envelope of [
-        Schema.String,
-        Schema.Struct({ fingerprint: Schema.String.pipe(Schema.optionalKey) }),
-        Schema.Struct({ fingerprint: Schema.String, amount: Schema.NumberFromString }),
-        Schema.Struct({
-          fingerprint: Schema.String,
-          values: Schema.Tuple([Schema.String])
-        }),
-        Schema.Struct({
-          fingerprint: Schema.String,
-          values: Schema.Record(Schema.String, Schema.String)
-        })
-      ]) {
-        expectSetupFailure(yield* failedSetup(Schema.String, envelope), "invalid-envelope")
-      }
+      yield* Effect.forEach(
+        [
+          Schema.String,
+          Schema.Struct({ fingerprint: Schema.String.pipe(Schema.optionalKey) }),
+          Schema.Struct({ fingerprint: Schema.String, amount: Schema.NumberFromString }),
+          Schema.Struct({
+            fingerprint: Schema.String,
+            values: Schema.Tuple([Schema.String])
+          }),
+          Schema.Struct({
+            fingerprint: Schema.String,
+            values: Schema.Record(Schema.String, Schema.String)
+          })
+        ],
+        (envelope) =>
+          Effect.gen(function* () {
+            expectSetupFailure(yield* failedSetup(Schema.String, envelope), "invalid-envelope")
+          }),
+        { discard: true }
+      )
     })
   )
 
-  for (const [label, envelope] of [
-    ["required bigint fingerprint", Schema.Struct({ fingerprint: Schema.BigInt })],
+  Array.forEach(
     [
-      "nested union with only non-JSON variants",
-      Schema.Struct({
-        fingerprint: Schema.String,
-        metadata: Schema.Struct({
-          value: Schema.Union([Schema.Literal(1n), Schema.Symbol])
+      ["required bigint fingerprint", Schema.Struct({ fingerprint: Schema.BigInt })],
+      [
+        "nested union with only non-JSON variants",
+        Schema.Struct({
+          fingerprint: Schema.String,
+          metadata: Schema.Struct({
+            value: Schema.Union([Schema.Literal(1n), Schema.Symbol])
+          })
         })
-      })
-    ],
-    ["required undefined field", Schema.Struct({ fingerprint: Schema.String, value: Schema.Undefined })]
-  ] as const) {
-    it.effect(`rejects an envelope with ${label} during lazy setup`, () =>
-      Effect.gen(function* () {
-        expectSetupFailure(yield* failedSetup(Schema.String, envelope), "invalid-envelope")
-      })
-    )
-  }
+      ],
+      ["required undefined field", Schema.Struct({ fingerprint: Schema.String, value: Schema.Undefined })]
+    ] as const,
+    ([label, envelope]) => {
+      it.effect(`rejects an envelope with ${label} during lazy setup`, () =>
+        Effect.gen(function* () {
+          expectSetupFailure(yield* failedSetup(Schema.String, envelope), "invalid-envelope")
+        })
+      )
+    }
+  )
 
   it.effect("allows JSON branches, omitted optional fields and runtime-validated values", () =>
     Effect.gen(function* () {
@@ -324,7 +365,10 @@ describe("lazy encrypted schema setup", () => {
           seal: (valid) =>
             Effect.succeed({
               fingerprint: "stable",
-              metadata: valid ? 1 : 1n,
+              metadata: Match.value(valid).pipe(
+                Match.when(true, () => 1),
+                Match.orElse(() => 1n)
+              ),
               items: []
             }),
           open: (value) => Effect.succeed(value.metadata === 1)
@@ -375,26 +419,26 @@ describe("lazy encrypted schema setup", () => {
   it.effect("constructs without key lookup and leaves services to encoding and decoding", () =>
     Effect.gen(function* () {
       class Keys extends Context.Service<Keys, { readonly prefix: string }>()("setup/Keys") {}
-      let operations = 0
+      const operations = MutableRef.make(0)
 
       const configured = {
         envelope: Envelope,
         seal: (value: string) =>
           Effect.map(Keys, (keys) => {
-            operations++
+            MutableRef.increment(operations)
 
             return { ciphertext: `${keys.prefix}${value}`, fingerprint: "stable" }
           }),
         open: (value: typeof Envelope.Type) =>
           Effect.map(Keys, (keys) => {
-            operations++
+            MutableRef.increment(operations)
 
-            return value.ciphertext.slice(keys.prefix.length)
+            return String.slice(value.ciphertext, keys.prefix.length)
           })
       }
 
       const encrypted = yield* Payload.encrypted({ schema: Schema.String, codec: configured })
-      expect(operations).toBe(0)
+      expect(MutableRef.get(operations)).toBe(0)
       const keys = Layer.succeed(Keys, { prefix: "sealed:" })
       const artifact = yield* encodeJobPayload(encrypted, "domain").pipe(Effect.provide(keys))
 
@@ -404,7 +448,7 @@ describe("lazy encrypted schema setup", () => {
 
       expect(yield* decodeJobPayload(encrypted, artifact).pipe(Effect.provide(keys))).toBe("domain")
 
-      expect(operations).toBe(2)
+      expect(MutableRef.get(operations)).toBe(2)
     })
   )
 })

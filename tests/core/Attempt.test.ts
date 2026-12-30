@@ -1,69 +1,79 @@
 import { expect, it } from "@effect/vitest"
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, SchemaGetter } from "effect"
+import {
+  Array,
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Match,
+  Number,
+  Ref,
+  Schema,
+  SchemaGetter
+} from "effect"
 import { TestClock } from "effect/testing"
 import { Job, Jobs, Retry } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
 
 it.effect("closes handler resources with the original exit before classifying the attempt", () => {
-  const task = Job.make("Exit", { input: Schema.String, success: Schema.String, error: Schema.String })
+  const task = Job.make("Exit", {
+    input: Schema.String,
+    success: Schema.String,
+    error: Schema.String
+  })
+
   const transient = new Job.Transient({ retryAfter: 500 })
   const defect = new Error("defect")
-  const exits: Array<Exit.Exit<unknown, unknown>> = []
+  const recorded = Ref.makeUnsafe<ReadonlyArray<Exit.Exit<unknown, unknown>>>([])
 
   const handler = task.handle(
     Effect.fnUntraced(function* (input) {
-      yield* Effect.addFinalizer((exit) =>
-        Effect.sync(() => {
-          exits.push(exit)
-        })
-      )
+      yield* Effect.addFinalizer((exit) => Ref.update(recorded, Array.append(exit)))
 
-      switch (input) {
-        case "domain":
-          return yield* Effect.fail("rejected")
-        case "defect":
-          return yield* Effect.die(defect)
-        case "retry":
-          return yield* transient
-        default:
-          return "result"
-      }
+      return yield* Match.value(input).pipe(
+        Match.when("domain", () => Effect.fail("rejected")),
+        Match.when("defect", () => Effect.die(defect)),
+        Match.when("retry", () => Effect.fail(transient)),
+        Match.orElse(() => Effect.succeed("result"))
+      )
     })
   )
 
   const services = Layer.merge(Jobs.client(task), Jobs.worker(handler)).pipe(Layer.provide(TestJobs.layer))
 
   return Effect.gen(function* () {
-    for (const [input, state] of [
-      ["success", "Succeeded"],
-      ["domain", "Failed"],
-      ["defect", "Defected"],
-      ["retry", "Retrying"]
-    ] as const) {
-      const handle = yield* task.submit(input)
-      expect(yield* Jobs.drain()).toMatchObject({ started: 1, settled: 1 })
-      expect((yield* handle.status)._tag).toBe(state)
-    }
+    yield* Effect.forEach(
+      [
+        ["success", "Succeeded"],
+        ["domain", "Failed"],
+        ["defect", "Defected"],
+        ["retry", "Retrying"]
+      ] as const,
+      ([input, state]) =>
+        Effect.gen(function* () {
+          const handle = yield* task.submit(input)
+          expect(yield* Jobs.drain()).toMatchObject({ started: 1, settled: 1 })
+          expect((yield* handle.status)._tag).toBe(state)
+        }),
+      { discard: true }
+    )
 
-    expect(exits.map((exit) => (Exit.isSuccess(exit) ? exit.value : Cause.squash(exit.cause)))).toEqual([
-      "result",
-      "rejected",
-      defect,
-      transient
-    ])
+    const exits = yield* Ref.get(recorded)
 
-    expect(exits.map((exit) => exit._tag)).toEqual(["Success", "Failure", "Failure", "Failure"])
-    expect(exits.map(Exit.hasDies)).toEqual([false, false, true, false])
+    expect(
+      Array.map(exits, (exit) => Exit.match(exit, { onSuccess: (value) => value, onFailure: Cause.squash }))
+    ).toEqual(["result", "rejected", defect, transient])
+
+    expect(Array.map(exits, (exit) => exit._tag)).toEqual(["Success", "Failure", "Failure", "Failure"])
+    expect(Array.map(exits, Exit.hasDies)).toEqual([false, false, true, false])
   }).pipe(Effect.provide(services))
 })
 
 it.effect("closes routing and attempt scopes before settlement and starts backoff after release", () => {
-  const events: Array<string> = []
-
-  const record = (event: string) =>
-    Effect.sync(() => {
-      events.push(event)
-    })
+  const events = Ref.makeUnsafe<ReadonlyArray<string>>([])
+  const record = (event: string) => Ref.update(events, Array.append(event))
 
   const input = Schema.String.pipe(
     Schema.decodeTo(Schema.String, {
@@ -95,33 +105,43 @@ it.effect("closes routing and attempt scopes before settlement and starts backof
     const run = yield* task.submit("input")
 
     // Absolute storage times: each release takes 7 ms, then the backoffs are 10, 20, 25 ms.
-    for (const [attempt, at, next] of [
-      [1, 0, 17],
-      [2, 17, 44],
-      [3, 44, 76],
-      [4, 76, null]
-    ] as const) {
-      const fiber = yield* Jobs.drain().pipe(Effect.forkChild)
-      yield* TestClock.adjust(6)
-      expect(yield* run.status).toMatchObject({ _tag: "Running", attempt, lastAttemptAt: at })
-      yield* TestClock.adjust(1)
-      expect(yield* Fiber.join(fiber)).toMatchObject({ started: 1, settled: 1 })
+    yield* Effect.forEach(
+      [
+        [1, 0, 17, ["decode", "close decoder"]],
+        [2, 17, 44, []],
+        [3, 44, 76, []],
+        [4, 76, null, []]
+      ] as const,
+      ([attempt, at, next, initialEvents]) =>
+        Effect.gen(function* () {
+          const fiber = yield* Jobs.drain().pipe(Effect.forkChild)
+          yield* TestClock.adjust(6)
+          expect(yield* run.status).toMatchObject({ _tag: "Running", attempt, lastAttemptAt: at })
+          yield* TestClock.adjust(1)
+          expect(yield* Fiber.join(fiber)).toMatchObject({ started: 1, settled: 1 })
 
-      expect(events.splice(0)).toEqual([
-        ...(attempt === 1 ? ["decode", "close decoder"] : []),
-        "decode",
-        `start ${attempt}`,
-        `release ${attempt}`,
-        "close decoder"
-      ])
+          expect(yield* Ref.getAndSet(events, [])).toEqual([
+            ...initialEvents,
+            "decode",
+            `start ${attempt}`,
+            `release ${attempt}`,
+            "close decoder"
+          ])
 
-      if (next !== null) {
-        expect(yield* run.status).toMatchObject({ _tag: "Retrying", availableAt: next })
-        yield* TestClock.adjust(next - at - 8)
-        expect((yield* Jobs.drain()).started).toBe(0)
-        yield* TestClock.adjust(1)
-      }
-    }
+          yield* Match.value(next).pipe(
+            Match.when(null, () => Effect.void),
+            Match.orElse((next) =>
+              Effect.gen(function* () {
+                expect(yield* run.status).toMatchObject({ _tag: "Retrying", availableAt: next })
+                yield* TestClock.adjust(next - at - 8)
+                expect((yield* Jobs.drain()).started).toBe(0)
+                yield* TestClock.adjust(1)
+              })
+            )
+          )
+        }),
+      { discard: true }
+    )
 
     expect(yield* Effect.flip(run.await)).toMatchObject({ reason: "Attempts" })
   }).pipe(Effect.provide(services))
@@ -133,27 +153,20 @@ it.effect(
     Effect.gen(function* () {
       const entered = yield* Deferred.make<void>()
       const task = Job.make("Exclusive")
-      let active = 0
+      const active = yield* Ref.make(0)
 
       const handler = task.handle(
         Effect.fn(function* () {
           const current = yield* Job.Current
 
-          yield* Effect.acquireRelease(
-            Effect.sync(() => {
-              active++
-            }),
-            () =>
-              Effect.sync(() => {
-                active--
-              })
+          yield* Effect.acquireRelease(Ref.update(active, Number.increment), () =>
+            Ref.update(active, Number.decrement)
           )
 
-          if (current.attempt === 1) {
-            yield* Deferred.succeed(entered, undefined)
-
-            return yield* Effect.never
-          }
+          yield* Effect.when(
+            Effect.andThen(Deferred.succeed(entered, undefined), Effect.never),
+            Effect.succeed(current.attempt === 1)
+          )
         }),
         { concurrency: 1 }
       )
@@ -167,10 +180,10 @@ it.effect(
         const first = yield* task.submit()
         const fiber = yield* Jobs.drain({ limit: 1 }).pipe(Effect.forkChild)
         yield* Deferred.await(entered)
-        expect(active).toBe(1)
+        expect(yield* Ref.get(active)).toBe(1)
         yield* Fiber.interrupt(fiber)
         expect(Exit.hasInterrupts(yield* Fiber.await(fiber))).toBe(true)
-        expect(active).toBe(0)
+        expect(yield* Ref.get(active)).toBe(0)
         const second = yield* task.submit()
         yield* TestClock.adjust(99)
         expect(yield* Jobs.drain()).toMatchObject({ started: 0, recovered: 0 })
@@ -179,7 +192,7 @@ it.effect(
         yield* TestClock.adjust(1)
         expect(yield* Jobs.drain()).toMatchObject({ started: 1, recovered: 1, settled: 1 })
         expect(yield* first.status).toMatchObject({ _tag: "Succeeded", attempt: 2 })
-        expect(active).toBe(0)
+        expect(yield* Ref.get(active)).toBe(0)
       }).pipe(Effect.provide(services))
     })
 )

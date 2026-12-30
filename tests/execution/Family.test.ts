@@ -1,12 +1,20 @@
-import assert from "node:assert/strict"
-import { expect, it } from "@effect/vitest"
-import { Deferred, Effect, Fiber, Layer, Schema, Stream } from "effect"
+import { assert, expect, it } from "@effect/vitest"
+import { Boolean, Array as Arr, Deferred, Effect, Fiber, Layer, Match, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Job, Jobs, Policy } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
 
-const Part = Job.make("Part", { input: Schema.Int, success: Schema.String, error: Schema.Literal("Broken") })
-const Batch = Job.make("Batch", { input: Schema.Array(Schema.Int), success: Schema.Array(Schema.String) })
+const Part = Job.make("Part", {
+  input: Schema.Int,
+  success: Schema.String,
+  error: Schema.Literal("Broken")
+})
+
+const Batch = Job.make("Batch", {
+  input: Schema.Array(Schema.Int),
+  success: Schema.Array(Schema.String)
+})
+
 const shared = Policy.make("processing", { concurrency: 1 })
 
 const batch = Batch.handle((inputs) => Effect.succeed(Job.children(Part, { inputs, concurrency: 1 })), {
@@ -72,14 +80,14 @@ it.effect("releases a parent's shared permit and lease before processing a durab
     yield* drain(part)
     expect(yield* handle.await).toEqual(["part:3", "part:5", "part:1"])
 
-    expect((yield* Stream.runCollect(handle.children)).map((row) => row._tag)).toEqual([
+    expect(Arr.map(yield* Stream.runCollect(handle.children), (row) => row._tag)).toEqual([
       "Succeeded",
       "Succeeded",
       "Succeeded"
     ])
 
     const history = yield* Stream.runCollect(handle.events)
-    expect(history.filter((event) => event.action === "Joined")).toHaveLength(1)
+    expect(Arr.filter(history, (event) => event.action === "Joined")).toHaveLength(1)
     expect((yield* drain(part)).started).toBe(0)
   }).pipe(Effect.provide(layer))
 )
@@ -112,7 +120,10 @@ it.effect(
       yield* plan
 
       const bad = Part.handle((n) =>
-        n === 2 ? Effect.fail("Broken" as const) : Effect.succeed(`original:${n}`)
+        Boolean.match(n === 2, {
+          onTrue: () => Effect.fail("Broken" as const),
+          onFalse: () => Effect.succeed(`original:${n}`)
+        })
       )
 
       yield* drain(bad)
@@ -121,7 +132,7 @@ it.effect(
       const replacement = yield* handle.retry({ children: "failed" })
       expect(yield* replacement.progress).toEqual({ completed: 2, failed: 0, total: 3 })
       const successors = yield* Stream.runCollect(replacement.children)
-      expect(successors.map((child) => child.previousId)).toEqual(original.map((child) => child.id))
+      expect(Arr.map(successors, (child) => child.previousId)).toEqual(Arr.map(original, (child) => child.id))
       yield* TestClock.adjust("8 days")
       const admin = yield* Jobs.Admin
       expect((yield* admin.cleanup({ limit: 1 })).removed).toBe(1)
@@ -151,7 +162,11 @@ it.effect("preserves each child's retention window, including a copied result re
     expect(yield* cleanup).toEqual({ removed: 1, retained: 0, next: null })
 
     const mixed = Part.handle(
-      (value) => (value === 1 ? Effect.fail("Broken" as const) : Effect.succeed(String(value))),
+      (value) =>
+        Boolean.match(value === 1, {
+          onTrue: () => Effect.fail("Broken" as const),
+          onFalse: () => Effect.succeed(String(value))
+        }),
       {
         retention: { success: "forever", failure: 0 }
       }
@@ -181,7 +196,7 @@ it.effect("cascades cancellation, keeping the parent nonterminal until the activ
     yield* TestClock.adjust("20 seconds")
     yield* Fiber.join(worker)
     expect((yield* handle.status)._tag).toBe("Cancelled")
-    expect((yield* Stream.runCollect(handle.children)).every((row) => row._tag === "Cancelled")).toBe(true)
+    expect(Arr.every(yield* Stream.runCollect(handle.children), (row) => row._tag === "Cancelled")).toBe(true)
   }).pipe(Effect.provide(layer))
 )
 
@@ -204,11 +219,11 @@ it.effect("covers fail-fast, domain-error collection and an unavailable result",
     )
 
     const mixed = Part.handle((input) =>
-      input === 1
-        ? Effect.fail("Broken" as const)
-        : input === 2
-          ? Effect.die("private")
-          : Effect.succeed("ok")
+      Match.value(input).pipe(
+        Match.when(1, () => Effect.fail("Broken" as const)),
+        Match.when(2, () => Effect.die("private")),
+        Match.orElse(() => Effect.succeed("ok"))
+      )
     )
 
     const failed = yield* Batch.submit([1, 2, 3])
@@ -216,7 +231,7 @@ it.effect("covers fail-fast, domain-error collection and an unavailable result",
     yield* Jobs.drain().pipe(Effect.provide(Jobs.worker(collect, fast)))
     yield* Jobs.drain({ limit: 6 }).pipe(Effect.provide(Jobs.worker(mixed, { capacity: 1 })))
 
-    expect((yield* Stream.runCollect(failed.children)).map((item) => item._tag)).toEqual([
+    expect(Arr.map(yield* Stream.runCollect(failed.children), (item) => item._tag)).toEqual([
       "Failed",
       "Cancelled",
       "Cancelled"

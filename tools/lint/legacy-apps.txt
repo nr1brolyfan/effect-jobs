@@ -1,0 +1,597 @@
+apps/playground-worker/alchemy.run.ts effect-jobs(no-if) 7a0a541ad5e8cff5:0 d87ae4e91461c45e:0
+apps/playground-worker/edge/Worker.ts effect-jobs(no-if) 1c67322111475d0b:0 428361940214093c:0 5475c180d1ee239f:0 67b1bdd47d8bb5f5:0 7e59aa63abfaa515:0 84773ea6949617d1:0 905a1827aae70626:0
+apps/playground-worker/edge/Worker.ts effect-jobs(no-let) 02a365a68a0c6045:0 8228ef8f2984f8a5:0
+apps/playground-worker/edge/Worker.ts effect-jobs(no-mutation) 9fcdca1c7abd6274:0 a92f6d1aa9345c41:0 b3ba4ed9566f8023:0
+apps/playground-worker/edge/Worker.ts eslint(no-ternary) b86bd0ad8d331477:0
+apps/playground-worker/hosting/Database.ts eslint(no-ternary) 7333208a4a2e04ee:0 d413665a5e995cd1:0
+apps/playground-worker/hosting/Main.ts effect-jobs(no-run-effect) 57ce8db12c494dfd:0
+apps/playground-worker/hosting/Main.ts effecttsgo(prefer-effect-string) c96424cea2375415:0
+apps/playground-worker/hosting/Main.ts eslint(no-ternary) 0807cc224305d4b8:0 39dfc1b508ac38f1:0
+apps/playground-worker/hosting/Preview.ts effect-jobs(no-if) 2102743d3e98f777:0 22ae19e2e89785a0:0 280c6d49495cba19:0 3007def7ad523e29:0 3a93de0d3d5a14de:0 3c4a521d79ced106:0 5d33ea58f7cc122d:0 6ee55b1263fdb366:0 7338d1bf1872bd86:0 7f96f73b26e61f93:0 90efc444c9164909:0 9182944e69f895c1:0 93605784b7be50fd:0 98a14c512a5efe69:0 9b79a296005cdb74:0 a3325848c16ab8d4:0 a8d07608c9c872ce:0 bbabe53ce4035ea3:0 d2722fe7a1ea1c1a:0 dde03007c1f06262:0 e12c346f25cef9de:0 ea71d3a090d157b3:0 f00b562b95e37f30:0
+apps/playground-worker/hosting/Preview.ts effect-jobs(no-loop) f1cecb2fd4a106b9:0
+apps/playground-worker/hosting/Preview.ts effect-jobs(no-mutation) 8b260698fd6e8d5e:0 92324c0d04a69267:0
+apps/playground-worker/hosting/Preview.ts effect-jobs(prefer-collection) 1b41130514b34d36:0
+apps/playground-worker/hosting/Preview.ts effecttsgo(crypto-random-uuid-in-effect) 1fa3d87f4b9d427f:0 5739d56b1dbf91d7:0 712ed3bb37f1d34f:0
+apps/playground-worker/hosting/Preview.ts effecttsgo(prefer-effect-array) f1f7e7c1fe7fa071:0 fe6f554393b608b7:0
+apps/playground-worker/hosting/Preview.ts effecttsgo(prefer-effect-string) 290b2db507836716:0 91ae889f8676a513:0 a2c10dfca1a5aa29:0 d542818f0aaf7b63:0 def86de3ff3bbe0d:0
+apps/playground-worker/hosting/Preview.ts eslint(no-ternary) 0874c72dd01a1852:0 2c8ceaacf4eaaaa0:0 317df5d9319e884c:0 a7d0e85a6a11314b:0 f27f7d0fb5237b19:0
+apps/playground-worker/src/Dashboard.ts effect-jobs(no-if) 48bf5398950728b7:0 7e5dacba035e2d97:0 95a239436dc455e1:0 fadfc86a074d25bc:0
+apps/playground-worker/src/Dashboard.ts effecttsgo(prefer-effect-array) 69b06cfcd06e5716:0
+apps/playground-worker/src/Dashboard.ts eslint(no-ternary) 03cfcd86fd6fe18d:0 49ca1ec129c40133:0 5d8e3d50fcb07c72:0
+apps/playground-worker/src/OriginPolicy.ts effect-jobs(no-if) 2357836f8fe6f2b8:0 55f876fdbda0dbb3:0 7633ac7dc0de1f4a:0 9182944e69f895c1:0 944678cce0531e0f:0
+apps/playground-worker/src/OriginPolicy.ts effect-jobs(no-try) 2c04a870291c6aac:0
+apps/playground-worker/src/OriginPolicy.ts effecttsgo(prefer-effect-string) ad22f7c2ec64af97:0
+apps/playground-worker/src/OriginPolicy.ts eslint(no-ternary) 04e211f82e0bbacf:0 156043209b1a3530:0
+apps/playground-worker/src/Storefront.ts effect-jobs(no-if) 1105e716a1613966:0 2d544609d33777b2:0
+apps/playground-worker/src/Storefront.ts effect-jobs(no-let) bbbb7f5a9d5fb2c3:0
+apps/playground-worker/src/Storefront.ts effect-jobs(no-loop) d739916b7624238c:0
+apps/playground-worker/src/Storefront.ts effect-jobs(no-mutation) b355002f96e14f90:0
+apps/playground-worker/src/assets/StaticAssets.ts effect-jobs(no-if) 008c754ee7f2ce90:0 56c42a771942e4d7:0 73320a2ef6289e31:0 ab6b4236aa990caa:0 d2d55b4303b67438:0 faa84f3d884450a0:0
+apps/playground-worker/src/assets/StaticAssets.ts effect-jobs(no-loop) 1c8343845bc66b5a:0
+apps/playground-worker/src/assets/StaticAssets.ts effect-jobs(prefer-collection) 1121fff193d7243d:0 589b6f0f9b22fbac:0
+apps/playground-worker/src/assets/StaticAssets.ts effecttsgo(prefer-effect-array) 2a46835e6cfc209c:0 d566c56581055000:0 e2a93aa8408bc04c:0
+apps/playground-worker/src/assets/StaticAssets.ts effecttsgo(prefer-effect-string) 0a5783643d25e7f4:0 13c493c8b6867b5a:0 19beec038f20b21f:0 256640740b5b7621:0 2e01020229d38049:0 3d35af4b6c55a590:0 5ffc9ab45b3fff5f:0 ca861b4c9c4e23a2:0 cbcf8dae0eaa579b:0
+apps/playground-worker/src/assets/StaticAssets.ts eslint(no-ternary) 349404f6279b8f76:0 7a5b7d8fe1f61603:0 c9c785fdf2123a26:0 cf95c27b6b00967a:0
+apps/playground-worker/src/persistence/LegacyJobsSchema.ts effect-jobs(prefer-collection) a3c3537fb56cb8e4:0
+apps/playground-worker/src/persistence/LegacyJobsSchema.ts effecttsgo(prefer-effect-string) e5900b8c0040b117:0
+apps/playground-worker/src/persistence/LegacyOperatorsV4.ts effecttsgo(prefer-effect-string) a4318520b868c220:0
+apps/playground-worker/src/persistence/Setup.ts effect-jobs(no-if) afccf41785c20f9b:0
+apps/playground-worker/src/persistence/Setup.ts effect-jobs(no-loop) d6c9566ddd7e5fa0:0
+apps/playground-worker/src/persistence/authority/Schema.ts effect-jobs(no-if) 86cd0377cd9355b5:0
+apps/playground-worker/src/persistence/authority/Schema.ts effect-jobs(no-throw) 4521864e5c398240:0
+apps/playground-worker/tests/Qualify.ts effect-jobs(no-await) 14751524c39a48fa:0
+apps/playground-worker/tests/Qualify.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/playground-worker/tests/Qualify.ts effect-jobs(no-run-effect) 938ffc76399a627c:0
+apps/playground-worker/tests/Qualify.ts effect-jobs(prefer-collection) 721aa137ccfa2abf:0
+apps/playground-worker/tests/Qualify.ts effecttsgo(crypto-random-uuid-in-effect) 1623af7962b135a5:0 2f7a4a91c74ad82a:0 390b131efbdf97fa:0 7185cfda46381e13:0 e6c05033ec147d56:0 e6c05033ec147d56:1 e6c05033ec147d56:2 e6c05033ec147d56:3 e6c05033ec147d56:4
+apps/playground-worker/tests/Qualify.ts effecttsgo(global-json) 6a274cea17996aee:0
+apps/playground-worker/tests/Qualify.ts effecttsgo(prefer-effect-array) 0269863f087fe2f1:0 0c57ed2b73e007c3:0 7bad7252c322dcba:0 931479bc30ebc325:0
+apps/playground-worker/tests/Qualify.ts effecttsgo(prefer-effect-string) 66cad6e69f0c1623:0 8e15ece34fc58d56:0 9ee7f59e27898532:0
+apps/playground-worker/tests/Qualify.ts eslint(no-ternary) 9fb710812a5f87fc:0
+apps/playground-worker/tests/native/Local.ts effect-jobs(no-await) 3b506e5ab0763211:0 6c34d758eb6105b2:0 78bf55c915904875:0 ef568400c0b999b4:0 fad7a38cdcc45000:0
+apps/playground-worker/tests/native/Local.ts effect-jobs(no-mutation) df78900974eaf365:0
+apps/playground-worker/tests/native/Local.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/playground-worker/tests/native/Local.ts effecttsgo(global-fetch-in-effect) 4c4deee8512b0442:0
+apps/playground-worker/tests/native/Local.ts effecttsgo(prefer-effect-array) 6806d7feff15d31e:0
+apps/playground-worker/tests/native/Local.ts effecttsgo(process-env) 836588f41fe7e306:0 a706ac03884fce5a:0
+apps/playground-worker/tests/native/Run.ts effect-jobs(no-loop) 598de2ffea7e4189:0
+apps/playground-worker/tests/native/Run.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/playground-worker/tests/native/Run.ts effect-jobs(no-try) f0143c9e487674e5:0
+apps/playground-worker/tests/native/Run.ts effecttsgo(process-env) b88bacaff651d330:0
+apps/playground/src/Client.ts effect-jobs(no-if) 52425313c0ae65ff:0
+apps/playground/src/features/jobs/Dashboard.tsx effect-jobs(no-mutating-method) f2ffcc3a78a85e17:0
+apps/playground/src/features/jobs/Dashboard.tsx effect-jobs(prefer-collection) 446674aeb800691b:0 f7a7335f69870235:0 fd8940385b0f2c53:0
+apps/playground/src/features/jobs/Dashboard.tsx effecttsgo(crypto-random-uuid) f555d2b80ef3a087:0
+apps/playground/src/features/jobs/Dashboard.tsx effecttsgo(prefer-effect-array) 360689a8ea45d29f:0 3b699af334f9bc8f:0 3f03ffa0011b9f0d:0 42f0a59fb5e7c33d:0 597c64c0f4d7054e:0 5b71b07fcda89e94:0 6c4be43188896cce:0 723a640d3d20b28c:0 81e7d49053ab6471:0 df0590d371b64d69:0 e479669b0295ef8b:0 e6be50be2a129e2b:0 f8a782ecc8063cc4:0
+apps/playground/src/features/jobs/Dashboard.tsx effecttsgo(prefer-effect-number) 797de79d8e44b708:0
+apps/playground/src/features/jobs/Dashboard.tsx effecttsgo(prefer-effect-string) 14dde12244946371:0 1a10ea9d6b190941:0 769fdcd450d87d8d:0 7f88b6d71f8343d1:0 bd98f959a352aa5c:0 fe497cb26f7c5554:0
+apps/playground/src/features/jobs/Dashboard.tsx effecttsgo(schema-sync) d5fc1fd2d76fd696:0
+apps/playground/src/features/jobs/Dashboard.tsx eslint(no-ternary) 1adf40ebf94838d0:0 5c74fe6dc6efd55b:0 6eb770d1c11fdebc:0 7a6c5cb1677ee68a:0 a4d15cc5889ff95a:0 ce8192b79a8df52d:0 eb78cae886d15843:0 fcb50ca0fc8a3d5d:0
+apps/playground/src/features/jobs/OperatorControls.tsx effect-jobs(no-if) f8abc3a71cbddffc:0
+apps/playground/src/features/jobs/OperatorControls.tsx effecttsgo(crypto-random-uuid) 3c17ca0ef3dd45f0:0
+apps/playground/src/features/jobs/OperatorControls.tsx effecttsgo(prefer-effect-array) 1d77951f9eb86417:0 c0deccab63e8ed7f:0
+apps/playground/src/features/jobs/OperatorControls.tsx effecttsgo(schema-sync) 7dfb646ead816e46:0
+apps/playground/src/features/jobs/OperatorControls.tsx eslint(no-ternary) 69f356179d3ef5a7:0
+apps/playground/src/features/jobs/Runtime.ts effect-jobs(no-if) 6355e475ec3b7c1b:0 6cf8ddb41da973b5:0 bb3fc9f9f54b47db:0 f92f3226b1664454:0 fc71f20c56a7787f:0
+apps/playground/src/features/jobs/Runtime.ts effect-jobs(no-loop) c02092bc9a8c400b:0
+apps/playground/src/features/jobs/Runtime.ts effect-jobs(no-mutation) 0d63d3447e147821:0 3d70b9c8a06f67dd:0 8469097f3e7880da:0 d7bb5a8033797642:0
+apps/playground/src/features/jobs/Runtime.ts effecttsgo(global-json) 42a0df91a9043a88:0
+apps/playground/src/features/jobs/Runtime.ts effecttsgo(prefer-effect-number) c8ff72cdb5091872:0
+apps/playground/src/features/jobs/Runtime.ts eslint(no-ternary) 1e0011d5b2517951:0 1ebabf4d3a8a9b52:0 5523fa62b2705847:0 8e0cf33270fb1eeb:0 aaa70e83f87d7642:0 cd12e4408982e155:0
+apps/playground/src/integration/Http.ts effect-jobs(no-if) da1ddee031d13ca0:0 de9d4f34be6603e7:0
+apps/playground/src/integration/Http.ts effect-jobs(prefer-collection) 257192bfe55c8b43:0
+apps/playground/src/integration/Http.ts effecttsgo(flat-map-conditional-to-filter-or-fail) 0e2fba41807274ae:0
+apps/playground/src/integration/Http.ts effecttsgo(global-fetch-in-effect) c29a0627f26badae:0
+apps/playground/src/integration/Http.ts effecttsgo(prefer-effect-array) 21b114aa0cc246fa:0
+apps/playground/src/integration/Http.ts effecttsgo(prefer-effect-string) 83746662c8f92868:0 f8b12067720ad0e0:0 fa54b1782f18a871:0
+apps/playground/src/integration/Http.ts effecttsgo(schema-sync) f9d5417895be4cf2:0
+apps/playground/src/integration/Http.ts effecttsgo(schema-sync-in-effect) f9d5417895be4cf2:0
+apps/playground/src/integration/Http.ts eslint(no-ternary) 114a032b6370bda8:0 1d424bdfe2b666be:0 47c109bb6d3e0bdf:0 7b7262e0251c1e4f:0 cd3cd417fd954bf6:0 f7cebde4faa9239c:0 feafcf7f8f2d5dea:0
+apps/playground/src/ui/DateTime.tsx effect-jobs(no-if) 42d0efcced8f5e74:0
+apps/playground/src/ui/DateTime.tsx eslint(no-ternary) 3ef4960844376765:0 5776dd7a724803c5:0
+apps/playground/src/ui/DateTimeFormat.ts effect-jobs(no-if) 847316dc6c9817b1:0 d7954568c81c586d:0
+apps/playground/src/ui/DateTimeFormat.ts effecttsgo(global-date) b60bd42e56b08b00:0
+apps/playground/src/ui/DateTimeFormat.ts eslint(no-ternary) 1508f68ce896cff6:0
+apps/playground/src/ui/Pagination.tsx effect-jobs(no-if) 50aee5c90cfcad83:0 50aee5c90cfcad83:1 50aee5c90cfcad83:2 f0e976e2d2cd5b68:0
+apps/playground/src/ui/Pagination.tsx effect-jobs(no-mutating-method) 58d51b3e19033b8e:0
+apps/playground/src/ui/Pagination.tsx effecttsgo(prefer-effect-array) 6e18e9c895f4c84b:0 9b048dc82c5cc548:0
+apps/playground/src/ui/Pagination.tsx effecttsgo(prefer-effect-number) b829020053b1c19b:0
+apps/playground/src/ui/Pagination.tsx eslint(no-ternary) 06b0ad15437fdfdd:0 518a9ed59e7c7e41:0 64b712f8217a8762:0 8a4710e6a394f8a4:0
+apps/playground/src/ui/Popover.tsx effecttsgo(prefer-effect-array) b568c4667f8194c7:0 b568c4667f8194c7:1 b568c4667f8194c7:2 b568c4667f8194c7:3 ddf65746ec483ca6:0 ddf65746ec483ca6:1 ddf65746ec483ca6:2 ddf65746ec483ca6:3
+apps/playground/src/ui/Popover.tsx eslint(no-ternary) 09c399dbf53f36b3:0 740f00126503ca35:0 740f00126503ca35:1 740f00126503ca35:2 be425b21b93ea9f0:0
+apps/playground/src/ui/Primitives.tsx effect-jobs(no-if) 792f52a593b97e03:0
+apps/playground/src/ui/Primitives.tsx effect-jobs(no-let) c5e07bdc83165ae2:0 e3a039e336cd8441:0
+apps/playground/src/ui/Primitives.tsx effect-jobs(no-mutation) 664720fd5d17bcef:0 7b4356c4c2d052bc:0
+apps/playground/src/ui/Primitives.tsx effecttsgo(prefer-effect-array) 07cb019f2493d6ed:0 2b225d5eddb2dcbe:0 4a1a6a23e5fad16b:0 a639d98acdb00308:0 ae4f91fec27af094:0 b568c4667f8194c7:0 b568c4667f8194c7:1 b568c4667f8194c7:2 ddf65746ec483ca6:0 ddf65746ec483ca6:1 ddf65746ec483ca6:2 ee32591b5bf6be4d:0
+apps/playground/src/ui/Primitives.tsx eslint(no-ternary) 740f00126503ca35:0 740f00126503ca35:1 740f00126503ca35:2 c282c0472b4647bd:0
+apps/playground/tests/fixtures/BuildFixture.ts effect-jobs(no-await) 0c533fc6ee55ecef:0 1e53635c9dd47284:0 395d548aa5a27ff6:0 4c85378547c5a9e7:0 5ac7db34d0237c06:0 5b6bcae0bd8129bd:0 62eb684109a3dde0:0 8e997239bf75a336:0 b5bc46cc8f576617:0
+apps/playground/tests/fixtures/BuildFixture.ts effect-jobs(no-if) 2ad859a179a1c211:0 6355e475ec3b7c1b:0 76fccd26392d3c3e:0 baf85829b4d36fa9:0
+apps/playground/tests/fixtures/BuildFixture.ts effect-jobs(no-throw) 280063301f338987:0
+apps/playground/tests/fixtures/BuildFixture.ts effecttsgo(async-function) fb23e46c937ec708:0
+apps/playground/tests/fixtures/BuildFixture.ts effecttsgo(global-json) e27d950c6f12a672:0
+apps/playground/tests/fixtures/BuildFixture.ts effecttsgo(prefer-effect-array) f40f5f134eea1fe5:0
+apps/playground/tests/fixtures/BuildFixture.ts effecttsgo(prefer-effect-string) a73c14f11cb410bb:0 e74cea8576998b59:0
+apps/playground/vite.config.ts effect-jobs(no-if) 6ac66c21fe3bceba:0
+apps/playground/vite.config.ts effect-jobs(no-loop) d6cf7c7a4060e8ca:0
+apps/playground/vite.config.ts effect-jobs(no-mutating-method) d929a81187305a52:0
+apps/playground/vite.config.ts effecttsgo(global-json) a33646b1c38c3810:0 b6c253458e3d3854:0
+apps/playground/vite.config.ts effecttsgo(prefer-effect-array) 9b606f5c38e94b4d:0 d381b2d80e3b33ef:0
+apps/playground/vite.config.ts effecttsgo(prefer-effect-string) 45e1d825b240900d:0 7f7ec73969971b0b:0 a7e4bb71e983da8e:0 ef722f41494871e4:0
+apps/playground/vite.config.ts eslint(no-ternary) 4bdd9257c19f6dff:0 5911ad3bcbbe83d0:0
+apps/website/alchemy.run.ts effect-jobs(no-if) 57440f83e0999915:0 d60c4f2427785698:0
+apps/website/astro.config.ts effect-jobs(no-if) 0207596247272da9:0 58aa9611bb2075b9:0 6d5b154e205358d3:0 e6e8e06298f8dc8e:0
+apps/website/astro.config.ts effect-jobs(no-mutation) 7d78077fafdd51bb:0 c98f912d00deaa54:0
+apps/website/examples/docs/ReportOperators.ts effect-jobs(no-let) a987c8f97b3a4939:0
+apps/website/examples/docs/ReportOperators.ts effect-jobs(no-loop) f6507139e05d1883:0
+apps/website/examples/docs/ReportOperators.ts effect-jobs(no-mutation) 5d4da8ceefa63cd3:0
+apps/website/examples/docs/ReportWorkflow.ts effecttsgo(prefer-effect-array) ea114ce3625fd4fc:0 fb40dfb5c15083bc:0
+apps/website/examples/docs/ReportWorkflow.ts effecttsgo(prefer-effect-number) 49513fa21dc64a6f:0 bf7e2f23235b30c9:0
+apps/website/examples/docs/bun-sqlite/Check.ts effect-jobs(no-await) bfab32e79c81bf01:0
+apps/website/examples/docs/bun-sqlite/Check.ts effect-jobs(no-loop) f9de817e95de7c85:0
+apps/website/examples/docs/bun-sqlite/Check.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/examples/docs/bun-sqlite/Check.ts effect-jobs(no-run-effect) 589985f19bdd2b7e:0
+apps/website/examples/docs/bun-sqlite/Check.ts effecttsgo(prefer-effect-array) e9e625cd37025ad6:0
+apps/website/examples/docs/orders/Database.ts effect-jobs(no-loop) 5b76b6bf2dcf9652:0
+apps/website/examples/docs/orders/PlaceOrder.ts effect-jobs(no-if) 42515960616730e5:0
+apps/website/hosting/Assets.ts effect-jobs(no-await) 68a7d7b116cfd62e:0 7348dac703f3ba6e:0 840f3d012177ed4b:0 9d9634ffe207c160:0
+apps/website/hosting/Assets.ts effect-jobs(no-if) 0c71815e16dba066:0 b44517faa4dd829a:0 c3d17cb059c3fe4f:0 d4b783334db9444e:0
+apps/website/hosting/Assets.ts effect-jobs(no-let) 04f03bd1806b8b72:0
+apps/website/hosting/Assets.ts effect-jobs(no-loop) 7eda151f2f937928:0 ad6124d41c2acff3:0
+apps/website/hosting/Assets.ts effect-jobs(no-mutating-method) ceb24150c0047135:0
+apps/website/hosting/Assets.ts effect-jobs(no-mutation) 40e51b7fba8a4a5e:0
+apps/website/hosting/Assets.ts effect-jobs(no-throw) 22e1b725c851e96c:0 744b28571bfcfc0d:0
+apps/website/hosting/Assets.ts effecttsgo(async-function) e1df7734725eb302:0
+apps/website/hosting/Assets.ts effecttsgo(prefer-effect-array) 219a641617dbf1e5:0 3e7ad5498c6db3f3:0 40712abcd6902b40:0 a1a2203d47b01180:0
+apps/website/hosting/Assets.ts effecttsgo(prefer-effect-string) 4be13d2ae658d760:0 62cab160c59e0f00:0 727fe79fd5c325c7:0 d3785a102fccd258:0
+apps/website/hosting/Build.ts effect-jobs(no-await) cdf9f37b676eed4e:0 de414750c5a165b4:0
+apps/website/hosting/Build.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/hosting/Build.ts effect-jobs(no-run-effect) af12e802899fb223:0
+apps/website/hosting/Build.ts effecttsgo(global-console) 94c606e00d902ca6:0
+apps/website/hosting/Build.ts effecttsgo(global-json) fd3eeb12bde23a96:0
+apps/website/hosting/Build.ts effecttsgo(prefer-effect-record) 394c5750e0211bb8:0
+apps/website/hosting/Qualify.ts effect-jobs(no-await) 020c02c7e88e6023:0 06ba7d480e54130e:0 091d1a62bcf3c42e:0 0a7f93734ef990ad:0 0a7f93734ef990ad:1 0a7f93734ef990ad:2 0ba908a562384143:0 10cf3a5d6a067201:0 136b25191ffdf000:0 155985ae91e09029:0 17c2d7d6f9196fd5:0 1da3e0f53b0b2d8a:0 1e53635c9dd47284:0 1e53635c9dd47284:1 1f62a08c854282ba:0 1f62a08c854282ba:1 1fa04235b1218a43:0 20c8e2edf61521f9:0 20eb77bd06473b27:0 2640392f54b21062:0 272cda5b0edcd9a5:0 33a474cd871c74b4:0 33fda06fb013c197:0 3400d34216221843:0 377583d9b2a0cf95:0 37edf8d104d3e074:0 3abdd4ed71bacea2:0 44b14041623a7f3e:0 44b14041623a7f3e:1 547df56a20e840b7:0 5742693c50c01e9a:0 5da20a9c3f6bebf3:0 6483d6565091c1ab:0 6622dcb8067b2db4:0 690f8aa837205ada:0 6a92f9ea2505f9ba:0 6df6fd5e211499d1:0 6f8d0ffe46f58ec6:0 7013abb367b9cafc:0 71d05ba404883792:0 7480cafc2726bdfd:0 75195166cf39a850:0 78bd7d3f52c12bf4:0 86c29bb4b742ebde:0 87a5aa6a014d36ad:0 8db7b8af2910b9d6:0 8fc3076965173083:0 96449b1be2c10942:0 96a2bdb941f169a5:0 96d9e9b2d3dcf0c8:0 97402aa4d40c97ff:0 9cf65fd8c5ecfd03:0 9ec675cca0895e60:0 9f9b329414811a3c:0 9f9b329414811a3c:1 a4d12bc98885b9e7:0 a9627ca6e75ece0b:0 aa75aec79bc5ca3f:0 ac558fbb3cedab48:0 acf1d9e74a0e5dc6:0 b3a6c4f9dc85b17e:0 ba4033ed8911bdd8:0 ba53be81d2668dce:0 bbabf4b41263b523:0 bc6565647f82d3fa:0 c40b54abf370c5d5:0 c47a9b99480cf697:0 c8c9b08bc5e0febf:0 c9543c99afec37a5:0 cbf15460ed4984be:0 cfc3501878448106:0 d1973d745e51ecec:0 da4303840aabf658:0 df7514be21a73ebf:0 e0cf96c7b6a13d6f:0 e52367b15d9c92fd:0 e598cd1f63f9efb2:0 e64e40f25d6076df:0 e64e40f25d6076df:1 e64e40f25d6076df:2 e65aad4f0d7f1e1c:0 e65aad4f0d7f1e1c:1 ea12dd0b1ffc52f7:0 ebde9e346d08d42e:0 ec429d9b195aed26:0 f033bd019cb0f2ac:0 f060549de175ee8d:0 f617fcbabf887ecf:0
+apps/website/hosting/Qualify.ts effect-jobs(no-if) 104bafff6d55d218:0 48a0addc7d70d14b:0 493756932b3c1720:0 65fc1ed313ae929a:0 79caffa1f8f5ee74:0 9e0878d2444803c4:0 a712b86ce3ba0d15:0 b09bc13fd18cc02f:0 b143d5bf4dc2b4cf:0 b15f8ba8e3662d2d:0 bb3fc9f9f54b47db:0 ea1d8826b5ffa629:0 ec7cafc3130e0340:0 f00e6b1c591d7fbf:0
+apps/website/hosting/Qualify.ts effect-jobs(no-let) dbf9d413f724ad2e:0
+apps/website/hosting/Qualify.ts effect-jobs(no-loop) 1c22432a6ecef138:0 1f40a409cf2ad89b:0 31c077fabf1815b5:0 6061fbd9ac57c093:0 8c5628ea09fe0a4f:0 ace4b44d541c6b97:0 b78cdad89d5f7307:0 cd9f6ff9afe74287:0 e0c635d6d2f58c46:0 e881259086f93da3:0
+apps/website/hosting/Qualify.ts effect-jobs(no-mutating-method) 1a4081c4b28ed1ff:0 260faca4b8b07b57:0 40752ea215928993:0 4107d8ddebd51601:0 41f23d931b7d6463:0 494e19121a15378d:0 501cb20275cb8b89:0 5833239d78f0fc3d:0 8f7c55047a0cb181:0 e403d3088a34c8ff:0
+apps/website/hosting/Qualify.ts effect-jobs(no-mutation) 4c1de8fdb953a545:0 dc10c2119adc7dd4:0
+apps/website/hosting/Qualify.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/hosting/Qualify.ts effect-jobs(no-throw) 1fc521eca1398245:0
+apps/website/hosting/Qualify.ts effect-jobs(no-try) 2c04a870291c6aac:0 f0143c9e487674e5:0
+apps/website/hosting/Qualify.ts effect-jobs(prefer-collection) 887588235f9e2c9b:0
+apps/website/hosting/Qualify.ts effecttsgo(async-function) 7fe32b6575b274c3:0
+apps/website/hosting/Qualify.ts effecttsgo(global-console) 2110d8aca3f9e2a8:0 a81fec631361ce4d:0
+apps/website/hosting/Qualify.ts effecttsgo(global-json) e27d950c6f12a672:0 e27d950c6f12a672:1 f54dacb89facd802:0
+apps/website/hosting/Qualify.ts effecttsgo(prefer-effect-array) 161398a42d4d70af:0 17e97565dd51c094:0 5b4b434ed7ccaf2f:0 60c2fd78b9e33434:0 9318c7156f23875c:0 9813bbf188dc1acd:0 9bbff6967622f995:0 ee787b88bfa0c1c4:0
+apps/website/hosting/Qualify.ts effecttsgo(prefer-effect-record) aed033705a973a0e:0
+apps/website/hosting/Qualify.ts effecttsgo(prefer-effect-string) 136a147c44407257:0 26656b9e3ecf8181:0 39872e8a09b2705a:0 543178bf9e708c29:0 671f694f1c2a2dbf:0 ad502ed4d0ee59ed:0 b2b2e454e026409f:0 bb75592ab2af07d5:0 d5ef60bb208b6f80:0 dbc000b156375fa9:0 dc7f9579b4a03c5a:0 e2f4ef2f1feeec98:0 e6de4bde00a38b5b:0 f0bc090c5158752d:0 f45dfa953bdcb3b8:0 f8bf564a1581bb8e:0
+apps/website/hosting/Qualify.ts effecttsgo(schema-sync) 5715f1420b4c9ffe:0
+apps/website/hosting/Qualify.ts eslint(no-ternary) 0e03c4c89c9d70ab:0 4f6e98f5676492d1:0
+apps/website/src/components/docs/CodeExample.astro effect-jobs(no-await) 1f834bf6f339a473:0 861338f9bfc3ae77:0 ff253f78eae75132:0
+apps/website/src/components/docs/CodeExample.astro effect-jobs(no-if) 2aa5494aa76da17c:0
+apps/website/src/components/docs/CodeExample.astro effect-jobs(no-let) 99a0d051e2f0f504:0
+apps/website/src/components/docs/CodeExample.astro effect-jobs(no-mutation) 07db5255910ac1b9:0
+apps/website/src/components/docs/CodeExample.astro eslint(no-ternary) 0c6058e6989f2a0a:0 f84dfa87d332208a:0
+apps/website/src/components/docs/DocsTrace.tsx effect-jobs(no-if) aa6b57405c5052e5:0 fd158ca6f38bbd85:0
+apps/website/src/components/docs/DocsTrace.tsx effecttsgo(prefer-effect-array) 52970549a03c302a:0 7867c3106cd5a63b:0 e702888da60a2a8e:0
+apps/website/src/components/docs/DocsTrace.tsx eslint(no-ternary) 44c029f5bb55561c:0 49ad461ca36fb9d1:0 819cfa77a1c5b87f:0 e5245f6d7e86fc80:0
+apps/website/src/components/docs/ExtractExample.ts effect-jobs(no-await) 9d5f628352a6f550:0 eeab7a4d6af4c9f8:0 f947604955deb9cb:0
+apps/website/src/components/docs/ExtractExample.ts effect-jobs(no-if) 02bf813c7f3983a6:0 259f36e6ec442628:0 4a21b7db9f2c9746:0 792f52a593b97e03:0 7e80cbcc7be00937:0 8485dad5aa69b863:0 bec5c8f08797a6b5:0 eb9eebb13025a8fe:0
+apps/website/src/components/docs/ExtractExample.ts effect-jobs(no-let) 1a0eec03e991fbee:0 28d40f46b5f27c01:0 2a49732f70748077:0 c317b112fe3e5cc2:0
+apps/website/src/components/docs/ExtractExample.ts effect-jobs(no-loop) 541353f3cb1840d8:0 86308af0a02d06a5:0 efe3dc028d3c4761:0
+apps/website/src/components/docs/ExtractExample.ts effect-jobs(no-mutation) 41316657632dbdce:0 720ca1982dac32c1:0 7905d919784deffd:0 7905d919784deffd:1 a8d21a3f8d09eda3:0 b8c2bc0778e1a22b:0 e1c832c59dbd185c:0 e5676422daf4f390:0
+apps/website/src/components/docs/ExtractExample.ts effect-jobs(no-throw) 2f8944df22810f28:0 875cfd3d7a879f53:0 a7551a8b91f18265:0 b3230d7242edb677:0 fbc0184b82644f40:0
+apps/website/src/components/docs/ExtractExample.ts effect-jobs(prefer-collection) 892e65257ec02f3d:0
+apps/website/src/components/docs/ExtractExample.ts effecttsgo(async-function) feb1d33bbfd80024:0
+apps/website/src/components/docs/ExtractExample.ts effecttsgo(prefer-effect-array) 3cf485645a212bb2:0 59258cb6c8c2329d:0 6b2ccb78c647df65:0 9e5946a0e8a5703c:0
+apps/website/src/components/docs/ExtractExample.ts effecttsgo(prefer-effect-string) 4622c930536af0fb:0 49a9296d5752927d:0 4b8a41a4e9f1b0ea:0 54419990b9be8c43:0 6401328e0b911ef7:0 7e2db74064886b45:0 91e7620a746e63b8:0 a6eb3ceab8ee49a1:0 fa456593ba79d61e:0
+apps/website/src/components/docs/ExtractExample.ts eslint(no-ternary) 007e7720a47a36c1:0 1667870eb428c8c1:0 c0b0690d8013c3cb:0 e7ba53bd03f113f1:0
+apps/website/src/components/docs/JobVisual.tsx effecttsgo(prefer-effect-array) 07af6bacfc7aa4b9:0 09fd19901ffec137:0 0b5b392d64396efe:0 0b5b392d64396efe:1 0c16cb3f8e45cd55:0 0f532d361ed362e5:0 1a544386c5e82925:0 1d9f86fe10289895:0 22275ba4b4d2f757:0 27188f3be4e58405:0 27188f3be4e58405:1 27188f3be4e58405:2 27188f3be4e58405:3 27188f3be4e58405:4 27588201c77eae0d:0 3f360d514ec21850:0 3f360d514ec21850:1 3f360d514ec21850:2 3f360d514ec21850:3 3f360d514ec21850:4 3f360d514ec21850:5 3f360d514ec21850:6 3f360d514ec21850:7 3f360d514ec21850:8 3f360d514ec21850:9 527605be09d664ef:0 527605be09d664ef:1 527605be09d664ef:2 527605be09d664ef:3 527605be09d664ef:4 5a9eb45fabdf187d:0 5a9eb45fabdf187d:1 5a9eb45fabdf187d:2 5a9eb45fabdf187d:3 5a9eb45fabdf187d:4 5a9eb45fabdf187d:5 5a9eb45fabdf187d:6 5a9eb45fabdf187d:7 5a9eb45fabdf187d:8 5a9eb45fabdf187d:9 5cd4af75f0f5efcf:0 5cd4af75f0f5efcf:1 5cd4af75f0f5efcf:2 5cd4af75f0f5efcf:3 5cd4af75f0f5efcf:4 5cd4af75f0f5efcf:5 5cd4af75f0f5efcf:6 5cd4af75f0f5efcf:7 5ea9f719161910bf:0 732d2ee4043837a3:0 732d2ee4043837a3:1 732d2ee4043837a3:2 7aa7e48a140589a7:0 7aa7e48a140589a7:1 7aa7e48a140589a7:2 7aa7e48a140589a7:3 7aa7e48a140589a7:4 7aa7e48a140589a7:5 7aa7e48a140589a7:6 7aa7e48a140589a7:7 85d743e30d96168a:0 8a1d4bef60b96924:0 8ba1f878de81c429:0 8dbdfee5619a3109:0 8dbdfee5619a3109:1 8dbdfee5619a3109:2 930bb4d1d9e8945f:0 969bd50f535b0284:0 a55e99b0210fd71f:0 a5a7ff0867d41ac4:0 a7bed63242d7855d:0 ae48ee7c3f9c1a78:0 af95536a88158926:0 b4aac6bc55e4e14a:0 b568c4667f8194c7:0 b68d7844efacbe64:0 b7833726e31282e6:0 b7833726e31282e6:1 bcc0195ea02fee1c:0 bfce00310a55c619:0 c4015bd202dded14:0 ceacfcdff9d8267d:0 cffdbab5252d6998:0 d10ea6cd7e1f570e:0 d1c02479b4ec806b:0 d6f3a90d439f5118:0 db92d76d71750df4:0 e6000de62f08b1df:0 f486aa24a7692e37:0 feaf00e2ddb4f154:0
+apps/website/src/components/docs/JobVisual.tsx eslint(no-ternary) 03a0de81d15fcd4f:0 2654b74311eeeb0e:0 457052cbe2b0b558:0 4c8070fc360a3112:0 64d1a2b0341a0f3e:0 79e604d8a4420c6a:0 7bfb2fc326dcd5b6:0 bc4b97d744f6b27c:0
+apps/website/src/components/docs/LabUI.tsx eslint(no-ternary) 4d6eb92566c2db67:0 50fa89800dcbb2a9:0 61ed0bc98b186afd:0 cda0c154ba3a435f:0
+apps/website/src/components/docs/LeaseBudgetVisual.tsx effecttsgo(prefer-effect-array) dcbac54fdc4c8cc6:0
+apps/website/src/components/docs/LeaseBudgetVisual.tsx eslint(no-ternary) 089d9e2151cc1025:0 6e62a11fa451f38a:0 6f26b8e159203dc8:0 763009e96e79fb32:0 8070d81b065396fc:0 85fcabfcb07856af:0 e12697c27cbf0802:0 ec30401f0ad27988:0 f4e82b7ca0473cee:0 f6c6e882a3efafad:0
+apps/website/src/components/docs/Sidebar.astro effect-jobs(no-if) 4515adf08e231155:0 7b6e11103476391a:0 eb25401bfade9a22:0
+apps/website/src/components/docs/Sidebar.astro effect-jobs(no-mutation) a1eaaf66d74a125f:0
+apps/website/src/components/docs/Sidebar.astro effect-jobs(no-try) c74e8b4e429c8334:0 f12a8d46c72ff3b5:0
+apps/website/src/components/docs/ThemeProvider.astro effect-jobs(no-mutation) cc9d4597af37d7ad:0
+apps/website/src/components/docs/VisualGeometry.ts effect-jobs(no-if) 2750fca7d4747188:0 43e29d920cff3d6b:0 81d5f3997e65f93c:0 8595305b267ec548:0 dd9c477725d453dd:0 f9cef96c284d78c4:0
+apps/website/src/components/docs/VisualGeometry.ts effect-jobs(no-let) 486f7c9b7ade46c0:0 8e08ba708ab0ac7f:0
+apps/website/src/components/docs/VisualGeometry.ts effect-jobs(no-loop) 7f29b275382026da:0 da35a870c7b6bc2b:0
+apps/website/src/components/docs/VisualGeometry.ts effect-jobs(no-mutation) 09beed0af5798001:0 562abd258438bc43:0 e030c5e1db8decbf:0 e55a9daf294a965a:0 eef9c605983cc039:0 f96e802be07eca59:0
+apps/website/src/components/docs/VisualGeometry.ts effecttsgo(prefer-effect-array) d57625bee91ede38:0
+apps/website/src/components/docs/VisualGeometry.ts eslint(no-ternary) 11cd1755a0a780a5:0 3b9b170bd0d22c79:0 4a0348235a773a97:0 4ee11132a90d4518:0 70323803274eda4c:0 8368656104b6eebc:0 8f8b1c79d75b8346:0 9d717fbe049fecfb:0 c93a05ceadf9b66b:0 d59d45a0e6125904:0 e8270815dc167a1f:0 eaf8e61ae2fbbdfb:0
+apps/website/src/components/docs/VisualState.ts effect-jobs(no-if) a8be522c01778150:0 bc9b0e41f4eb0390:0
+apps/website/src/components/docs/VisualState.ts effect-jobs(no-let) 6d40734b6c5a67ee:0 ba4574d4eb32aa81:0 e645633bd0d2a8fe:0
+apps/website/src/components/docs/VisualState.ts effect-jobs(no-mutation) 25b036fc037987f2:0 56179dbc462cde2c:0 67d2e71d63ccd8d4:0 9b9f2b2d400cb9e5:0 bb59ce05c7f05d32:0 bb59ce05c7f05d32:1 bb59ce05c7f05d32:2
+apps/website/src/components/docs/VisualState.ts eslint(no-ternary) 04c78c1712e59348:0 064ebd06f4f54c5a:0 07debae740d724db:0 1d3e22f4ca05e0e8:0 29707b3a3df0a152:0 2a3b61da5f8e9931:0 34e09d0db6453040:0 49c1205de78de3d5:0 5868bba30dd52153:0 5b51b719d8b07e2c:0 5fcd88e0dd6377b4:0 6d17638f3661b81e:0 828692a9825f874a:0 829802b2fa2e8b36:0 8bf12a3b86e620f6:0 985c828d131d2591:0 99860b45969157c3:0 9b51f5697fb7871b:0 a7016fadf96f6191:0 aba1bfdd13864ecc:0 ba2edb0ea5dff617:0 bf42731fc7ea6718:0 c723e81fc19d0d08:0 ca41a9607585d08f:0 cd5ea69f5dc821cd:0 d153e3e9234e7a88:0 d167b7c0dc6f6941:0 d3833317a2f95723:0 d4d8f5d09e4deb7f:0 e1204a3bbbb7c4db:0 e1cfb6b03aed3607:0 e3abf11d8ba75c25:0 e452b9f3485e6076:0 e936cb0f9c9922cb:0 ec69bebef764e501:0 f7b2087301f6b2ff:0
+apps/website/src/components/docs/WorkerDrainTrace.ts effect-jobs(no-if) 0fe19b1ea9cc9066:0 1b44e9e9d949ea12:0 32da6133aef976eb:0 4eb1e30c49aae75e:0 62c48a27b19e3367:0 960faa5fb4d89e55:0 b8c3fdcda9118352:0 c70eb9f5d6b1a6ca:0
+apps/website/src/components/docs/WorkerDrainTrace.ts effect-jobs(no-let) 165db2f343bd08e8:0 1a4dcf6a5fd9721f:0 1f3ee6e84c1a17d8:0 4f3b075f89c98a27:0 a145035e2a24b2b3:0 a8320481b0272347:0 a97389a468e018f0:0 ce909521f36e7260:0 f28870733c78f4b3:0 f97beaa9fca88916:0
+apps/website/src/components/docs/WorkerDrainTrace.ts effect-jobs(no-loop) 54e1603e20f9c84d:0 7624c2bcaf80ffb3:0 979d832ad87bf900:0
+apps/website/src/components/docs/WorkerDrainTrace.ts effect-jobs(no-mutating-method) 0eae712c5297985f:0 607755c147c540cc:0 6ce483d07f8a53c3:0 84ca8714324c0c9c:0 d29b9dc435085d86:0
+apps/website/src/components/docs/WorkerDrainTrace.ts effect-jobs(no-mutation) 04c7e00af1f22ffc:0 08471483f704888b:0 09cdb619a8745288:0 1801aeb416247b39:0 47ecdcfce38cbe70:0 5c29ba57d0b90d01:0 5c29ba57d0b90d01:1 5c29ba57d0b90d01:2 5c29ba57d0b90d01:3 6e0c40bcf936c3e3:0 777256eb0ca5d7e5:0 82663477ffe206da:0 82a11daee5359475:0 919ed68c95585459:0 a0906ce6a3e05aec:0 c5ff175dc45699fc:0 cc808099f7720698:0 ccaab2c5a2be9daa:0 e38daf34fc25bf6d:0 f332ae27ecb3bc59:0 f8e5fd9a4878eb21:0
+apps/website/src/components/docs/WorkerDrainTrace.ts effecttsgo(prefer-effect-array) 1ad8e7f33ea81dce:0 22b4a78eee7ed009:0 9fa920a654c4a032:0 d8f99d60415b2416:0 ede2aa5b4b0c1f51:0
+apps/website/src/components/docs/WorkerDrainTrace.ts effecttsgo(prefer-effect-string) d83f6a0617e31b44:0
+apps/website/src/components/docs/WorkerDrainVisual.tsx effect-jobs(no-if) 313a96bf68c2220c:0 71d52aa9d0d0ee3f:0 edf862cb9dbc1276:0
+apps/website/src/components/docs/WorkerDrainVisual.tsx effecttsgo(prefer-effect-array) 2fcb1c5c3f818e40:0 3119cd950af2124e:0 7bd3c86cb0b5f444:0 89aa18ca7a26aad7:0 dcbac54fdc4c8cc6:0 f5634247d3df8c3b:0
+apps/website/src/components/docs/WorkerDrainVisual.tsx eslint(no-ternary) 0b5fcc53924aa9c7:0 17f35b185d304809:0 40a1df8c44bc0fe2:0 47c427953bd3e3c8:0 66bd859312743c58:0 7a1dcde4e1cca793:0 7e89235e4230db2e:0 86107bdc7f191063:0 8aa285bcafa349df:0 9c6f1f5d3dc4cc5d:0 a81ebc3caba7ccf5:0 b0a338cff1706d34:0 b9ee6247231da2ff:0 c21b114c605507b1:0 f1f040255f64cc11:0 f1f040255f64cc11:1
+apps/website/src/components/illustrations/Playback.ts effect-jobs(no-if) 81d5f3997e65f93c:0
+apps/website/src/components/illustrations/Playback.ts effect-jobs(no-let) 2ac2934aca1a2ac2:0
+apps/website/src/components/illustrations/Playback.ts effect-jobs(no-mutation) 321d70e99b4840b8:0 3d046d9239035062:0 60d0af80daa1be1d:0 b30975448eb38488:0
+apps/website/src/components/illustrations/Playback.ts effecttsgo(prefer-effect-array) c55598a10380fc36:0
+apps/website/src/components/illustrations/PlaybackHost.ts effect-jobs(no-if) 2870471ef578bc1e:0 614458df3b794880:0
+apps/website/src/components/illustrations/PlaybackHost.ts effect-jobs(no-mutation) 97634a41056b7287:0
+apps/website/src/components/illustrations/Required.ts effect-jobs(no-if) 5e8a2f9c97ee6560:0
+apps/website/src/components/illustrations/Required.ts effect-jobs(no-throw) 67c188afe094a0ae:0
+apps/website/src/components/landing/Playback.ts effect-jobs(no-global-time) 5ab31e2697037720:0 720f80f2863251e1:0
+apps/website/src/components/landing/Playback.ts effect-jobs(no-if) 0b2a9379701a761b:0 12e472cb05b88298:0 15521d0cf3244a0a:0 15f09f82070a6b49:0 1c5d10eda84be473:0 24ecdd74529c45c8:0 2db810594a6e27be:0 3dcc7435f9b9b022:0 42d7ce797765cc00:0 5301d913667b40d2:0 5d553580a5d268ce:0 636361c2e7d249c8:0 6f69407e4f49f6d5:0 76e25d40a7187799:0 7845c318e2a77b7f:0 7845c318e2a77b7f:1 7cfba1fe7a3db9c9:0 8350b91fe2492d05:0 83bae49092c35fb4:0 883dd37c944d4150:0 9c73f904a2cc6a2e:0 a278dbffae850077:0 ac7dcd8069a0e2a9:0 b97563f851163646:0 e3a57ac4f90f9d64:0 eb6c429fd5d897c8:0 f960caf3002d2694:0 fa7420fe61056572:0
+apps/website/src/components/landing/Playback.ts effect-jobs(no-let) 032a607336ad4779:0 195762144e2084cd:0 3f3409b483ea31ec:0 df6ec45f0e8cf723:0 eb1b8092b21a8697:0
+apps/website/src/components/landing/Playback.ts effect-jobs(no-loop) 0672bf4bd9fc9d26:0 249abec725ac0270:0 2e7e3814c6df563a:0 4e9af1c374907cd7:0 90f12d2e6cc8545e:0 969e62be5ab1fd2a:0 a316dfa657b86097:0
+apps/website/src/components/landing/Playback.ts effect-jobs(no-mutation) 0ce0d2d7e2dde79b:0 1101a16a53fd4323:0 1a5e51c769adf7c7:0 1bf2abc0caac9abd:0 24a9525154230191:0 2a857ecc7bc92da6:0 2ddc904bbd4ba44e:0 2e5d471b48819791:0 37b5fa735e98caf6:0 3aaf7c9de10ad0ef:0 3cba383a5f9017ce:0 474ad0a19fa4dfac:0 55763c2727316075:0 60f6b3baf77ab151:0 637b13965b39473a:0 69d7f6413c633648:0 6b833f1e035f5618:0 6c8a42bb7ba02a3f:0 725ddfbaef74b83f:0 7b5a71f103167d38:0 838b4c926f7fd654:0 89390dd9e52d514e:0 8b741d7072a4c921:0 9f405abfb5d206ac:0 a278ff987c47d1e1:0 ad38c86d7ce58e81:0 adc6ca151b240794:0 af56d3b66f650ba2:0 bbbe0e0c4afe406c:0 d023cd1016d2301c:0 daaa3e0feac764d0:0 e1681741d3305aad:0 ed1f1aee802dc1c8:0 f09c222d239f2854:0 f53ca597dd933e01:0 f7ac3e8ffd2a9607:0 fbd180e2c916372a:0 ff8932a333bb6202:0
+apps/website/src/components/landing/Playback.ts effecttsgo(prefer-effect-array) 6ac6b5a9d7089b64:0 f620176b261e0d6a:0
+apps/website/src/components/landing/Playback.ts effecttsgo(prefer-effect-number) 49d7becc7bd3f809:0 cc1271d4282b5407:0
+apps/website/src/components/landing/Playback.ts eslint(no-ternary) 0d68e8d4821e7e23:0 254537b2d81a36b3:0 26f2c031e60fb28f:0 285474ca9518736a:0 29d3937180b9df3d:0 3196392f104300ad:0 4501cec1d0a4bb54:0 45a80046983c3173:0 4a1b7784f5acc21c:0 54bb481b04c158d9:0 5a67c9d84e2690a7:0 6f9b993259979dac:0 7f1f48369bfd4b9f:0 81078fb0c27a67be:0 8bf53cc3daec38f6:0 937d5f25dfe9b4b8:0 937d5f25dfe9b4b8:1 937d5f25dfe9b4b8:2 9a667b4c175b86ab:0 aac394eb0052b1cd:0 adce91c122eb75dc:0 ae309efbab32ac43:0 b39f92e3282e2ddd:0 ccb14eda34ee1dba:0 d1f75656cb24eaa4:0 d76016ebc36e699d:0 dcf194ae731400f1:0 de2720c69cdadbfe:0 f2149916d55ee4ae:0 f51ecf5e36075eb9:0 fac00387f9fafef5:0 fe98bdcc691a8480:0
+apps/website/src/components/landing/PlaybackClock.ts effect-jobs(no-if) 1af06850058fc56c:0 6c32797d28cf61df:0 fb8488b2cfe8b144:0
+apps/website/src/components/landing/PlaybackClock.ts effect-jobs(no-mutation) 02b68a5068cd796d:0 09827a89d84cea6c:0 09827a89d84cea6c:1 356049cab18e5f3d:0 444072ccdb911afd:0 5585965058468ff1:0 78c68d2305dcdd82:0 858b1a52115dccdd:0 8a8cdbeaff322aa5:0 8a8cdbeaff322aa5:1 9f12098f365cea14:0 9f12098f365cea14:1 ac5184dcba5973f2:0 cfcee3f8aeb0f746:0 d438ca99314cf80b:0
+apps/website/src/components/landing/PlaybackClock.ts effecttsgo(prefer-effect-number) 8274fe93cf361f61:0
+apps/website/src/components/landing/PlaybackClock.ts eslint(no-ternary) 8274fe93cf361f61:0
+apps/website/src/components/landing/Storyboard.ts eslint(no-ternary) 3d071494dbef8379:0
+apps/website/src/components/landing/System.astro effect-jobs(no-await) 06a45806d1af7868:0 50ef94e44be86544:0
+apps/website/src/components/landing/System.tsx effect-jobs(no-if) b4a24c38d394ac98:0 d2654a6c1bc34bbb:0 e4ce081a313e882f:0
+apps/website/src/components/landing/System.tsx effect-jobs(no-mutation) c84de6aef4c019fc:0
+apps/website/src/components/landing/System.tsx effecttsgo(global-timers) 0275481050040c22:0
+apps/website/src/components/landing/System.tsx effecttsgo(prefer-effect-array) 03bdb8200823072b:0 0419dd49a73a424d:0 089a3482b8ca1b67:0 09e66a23da78f9d0:0 19a4ff80c2620fd9:0 1c03650619a2710d:0 1d326bd9e8450417:0 1d326bd9e8450417:1 1d326bd9e8450417:2 1f90087d18816c4e:0 20905092b72fb956:0 21be362ab9197976:0 26b3f88c2abaf657:0 27188f3be4e58405:0 27291208a1b34813:0 3c208671ea0db64f:0 3f360d514ec21850:0 3fa87cdbb908ef21:0 435dc83244657fa8:0 4852d2a5ad1462c5:0 4d0de0d4a87a70d0:0 4da0491b087fc34a:0 50f7076a708fcbe8:0 527605be09d664ef:0 55e13b846d6f0705:0 5a63324122061c34:0 5a9eb45fabdf187d:0 5d8730ed3ad994fb:0 5d8730ed3ad994fb:1 5d8730ed3ad994fb:2 5d8730ed3ad994fb:3 5d8730ed3ad994fb:4 61a18def92ce9dcb:0 62a9856e1a151829:0 7ae8d54d7a8d341b:0 7fdd4a4e08705d57:0 83ecde030b259d02:0 88ddfa6672aa14b7:0 88fd53e159704352:0 8dfd31a72082a658:0 8ff0c3c1877ca383:0 905b06f1446f8bc8:0 9880fb550b3a4939:0 9d67a2126d85c0b6:0 b4374cb75d5c109d:0 b4b14c5cd4bbfe35:0 b4b14c5cd4bbfe35:1 b4b14c5cd4bbfe35:2 b4c01e39005abae3:0 b568c4667f8194c7:0 c6e84c23a1eb2373:0 cb597d65d61bcd75:0 cf184d16558aa547:0 cf232327e6feb6cf:0 d10ea6cd7e1f570e:0 e01e44fd643f13ad:0 ebe0cfb2808cbcc9:0 ed0747b39737a99e:0 f84776e9d43fa540:0 f84776e9d43fa540:1 f84776e9d43fa540:2 f84776e9d43fa540:3 f84776e9d43fa540:4 fe4031e9ba60adaa:0
+apps/website/src/components/landing/System.tsx effecttsgo(prefer-effect-string) 4783b597bcc91f99:0 580501c646d05df3:0 aebaaa11fd09c53d:0 d0c186f8d34ea6c2:0
+apps/website/src/components/landing/System.tsx eslint(no-ternary) 13147e41c5901f91:0 3b49473671849e59:0 7de73a494a73878c:0 fb6f2ad1b2ce7e26:0 fe5b9fa133cec4ff:0
+apps/website/src/content.config.ts effecttsgo(prefer-effect-string) 7ab2fcc47c801bbe:0
+apps/website/src/pages/index.astro effect-jobs(no-await) a44015460147e038:0
+apps/website/tests/docs-reference/Declarations.ts effect-jobs(no-if) 2b2e8a53ab84f971:0 5b3119cff727a0af:0 6170ddf821d32a76:0 7a617d3269f756bd:0 bcf5fedd2031d8bb:0 e4249cdbc0aba0ff:0 fab6b7e7aa8e8e33:0
+apps/website/tests/docs-reference/Declarations.ts effect-jobs(no-loop) 0334253e70ab71d6:0 06ed92e71839475f:0 b7865a0b38ef1ddf:0 b79d45181e2bc525:0
+apps/website/tests/docs-reference/Declarations.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/docs-reference/Declarations.ts effect-jobs(no-throw) adbb4aaba9e115f3:0
+apps/website/tests/docs-reference/Declarations.ts effect-jobs(no-try) 2c04a870291c6aac:0
+apps/website/tests/docs-reference/Declarations.ts effect-jobs(prefer-collection) c2ccb183e06d6320:0
+apps/website/tests/docs-reference/Declarations.ts effecttsgo(global-json) 0ef65bd81332f75b:0
+apps/website/tests/docs-reference/Declarations.ts effecttsgo(prefer-effect-array) 63a94e29a6a3a9aa:0 b22d877d90b025da:0 d0da450fd03b37a4:0
+apps/website/tests/docs-reference/Declarations.ts effecttsgo(prefer-effect-string) 2560ea017ade3f4b:0 5024340e98b227d0:0 a9ec1bee7e1fca42:0 dc2c79540a3c196b:0 f25eb0c6484fbdb3:0
+apps/website/tests/docs-reference/Declarations.ts eslint(no-ternary) b29552783cb1a3e1:0 babef971dafd1633:0 e6aafcee91d61c6e:0
+apps/website/tests/docs-reference/Reference.ts effect-jobs(no-if) 67094394200eb491:0 83ff04b7dc762719:0 c40c4c512819fd64:0 c7104c04468be533:0 cd32e7ef82139099:0
+apps/website/tests/docs-reference/Reference.ts effect-jobs(no-let) c0a61702ab9b5c72:0 c0d40b0fac987d5c:0 f1b5eb086fc7d5b2:0
+apps/website/tests/docs-reference/Reference.ts effect-jobs(no-loop) 8f91b33b1db82c67:0 c9174e3a9d1f1db5:0 e2d91236a67d3fee:0 eb23572abddbb186:0
+apps/website/tests/docs-reference/Reference.ts effect-jobs(no-mutating-method) 3bf6fd4fe9c37d39:0 45d1f1f766572eed:0 4ffc44f6eee4565f:0 64784bd9ab066c02:0 d8e7b5219227906c:0 e0c1b3549a6e6c09:0 e1fcf0833c146839:0 f3a6b9948d0b1be1:0 f993a3d1ea8eed34:0 fc6ecf1eb0176976:0
+apps/website/tests/docs-reference/Reference.ts effect-jobs(no-mutation) 1e12e8f050736b7b:0 32317a38ba408a3a:0 67f7b3e122a2e446:0 6814fa2b510b6d97:0 7f1f0a30378888e7:0 84568a94d63b150a:0 ad8fdadc993283a0:0 bfee4d8695e7cf54:0 c62f08d07119ed6c:0 cbda9a4ade042dca:0 efeddb1a159360d9:0 ff7a5c91abcbe97c:0
+apps/website/tests/docs-reference/Reference.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/docs-reference/Reference.ts effect-jobs(prefer-collection) 54bcf18fa79e1f32:0 62ae517029361d5e:0
+apps/website/tests/docs-reference/Reference.ts effecttsgo(global-console) 92ce880d7fdf5141:0
+apps/website/tests/docs-reference/Reference.ts effecttsgo(global-json) cd4ec840b0130c2b:0 dc5baae48954e363:0
+apps/website/tests/docs-reference/Reference.ts effecttsgo(prefer-effect-array) 1e6aafec0d4f434b:0 22d416c43232cc71:0 22efbdf2d2ed2a12:0 32ef6b0912039f06:0 36365353a3fbe639:0 49f91beb66cd937b:0 ab716bbff3194aa9:0 b1be04bd6284102e:0 b46ee1e728628f43:0 d7039849498f96bd:0 dbb62998b8140863:0 e1248945cf80118e:0 e51d55ac3a672274:0
+apps/website/tests/docs-reference/Reference.ts effecttsgo(prefer-effect-record) 1e595e39281263ec:0 da688202b51c0aff:0 e63c8c67f0799583:0
+apps/website/tests/docs-reference/Reference.ts effecttsgo(prefer-effect-string) 08c0a6a349cee0e5:0 0ba8fdc40687cf87:0 0f04658a43d97e95:0 1666a7888df66fa3:0 2646fd88fdea4400:0 3270f72cfebd3bf2:0 3bb2f1b5bc5ceedc:0 3ffd9571f0aeaea7:0 42543de2e7a91fa6:0 47971756ce9cab8a:0 55800b76d876e2ad:0 5cb02fa4d9ddae59:0 6ae6890109e389b3:0 7a02c89a64d25d0f:0 7abd62204ee8ac97:0 972b62ab130e95e5:0 ada782857638a1ba:0 d087b6a6e5bfd91e:0 e4f80f59eac95525:0 f176343f96736ac1:0 fded8caff537b94c:0
+apps/website/tests/docs-reference/Reference.ts effecttsgo(schema-sync) 59f9c6bd5c4b3f8a:0
+apps/website/tests/docs-reference/Reference.ts eslint(no-ternary) 0912ba4a8ccdabad:0 1d39860992e3e7fe:0 38200c4752a598fc:0 59928dc43460b7b0:0 8d3db65cea2f6b76:0 dacf1cbe64993453:0 eba9b68a501b4167:0 fb187bcd50d8ea1c:0
+apps/website/tests/docs-reference/Runtime.ts effect-jobs(no-await) bfab32e79c81bf01:0
+apps/website/tests/docs-reference/Runtime.ts effect-jobs(no-let) 6c10734cac64c2d9:0
+apps/website/tests/docs-reference/Runtime.ts effect-jobs(no-loop) 1523b58bc1e53e71:0
+apps/website/tests/docs-reference/Runtime.ts effect-jobs(no-mutation) f99ec38c84f7323b:0
+apps/website/tests/docs-reference/Runtime.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/docs-reference/Runtime.ts effect-jobs(no-run-effect) 589985f19bdd2b7e:0
+apps/website/tests/docs-reference/Snippets.ts effect-jobs(no-if) 21e1a84333a883bf:0 94fcb991fef189c1:0 aa9a8b93de35b92e:0 baf85829b4d36fa9:0 c021c3da49badb66:0 c09b7535c9970740:0
+apps/website/tests/docs-reference/Snippets.ts effect-jobs(no-let) b7b3fb1076cb6815:0 f0d97dc1f3b8ad8d:0
+apps/website/tests/docs-reference/Snippets.ts effect-jobs(no-loop) 3c593cecda544157:0 69a465b91b41674c:0 a88dd69213e1ffae:0 d997a396e31d9745:0 ed94f9d7cbc64635:0 f932c8e73a4905d1:0
+apps/website/tests/docs-reference/Snippets.ts effect-jobs(no-mutating-method) 90630df81efd4b5c:0
+apps/website/tests/docs-reference/Snippets.ts effect-jobs(no-mutation) 1eda814d2f228cb0:0 466ca149cecb0e2d:0 9c5d6cabac19e7aa:0
+apps/website/tests/docs-reference/Snippets.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/docs-reference/Snippets.ts effect-jobs(prefer-collection) 6f2ee5c113f0eddd:0 842b43115c782b6d:0 bce9bf91771d476c:0 f345b7feabc4ce08:0
+apps/website/tests/docs-reference/Snippets.ts effecttsgo(global-console) a81fec631361ce4d:0
+apps/website/tests/docs-reference/Snippets.ts effecttsgo(global-json) 2073fe6853d0a9f6:0
+apps/website/tests/docs-reference/Snippets.ts effecttsgo(prefer-effect-array) 0aab9f5909674d27:0 81263ed2c2b8d7ee:0 c7d6f571fcb4d848:0 dda20942b0cc5c7c:0 e3660f8dcbf8aded:0
+apps/website/tests/docs-reference/Snippets.ts effecttsgo(prefer-effect-record) f44fac0b74310688:0
+apps/website/tests/docs-reference/Snippets.ts effecttsgo(prefer-effect-string) 0d02c34581d7e317:0 2018a6e0189c0ef8:0 23cbe5e558c44594:0 2ee8e1e0d78a70a6:0 40806d4ba0ce5982:0 4932fde8af931942:0 4a9b48985c493c56:0 6d5ddd0470b795e8:0 844bee9bf1ee508a:0 862a76af7a6e4ceb:0 a11a3b8939de14fb:0 c89943b2e0881e11:0 dded7ae37b03f02d:0 dfd60796c7a24fb6:0
+apps/website/tests/docs-reference/Snippets.ts eslint(no-ternary) a1dc39992cc1a207:0
+apps/website/tests/landing/Alignment.browser.ts effect-jobs(no-await) 028534f4a9adf6e7:0 034c8b4b1757d7a0:0 0511f5d7dfd166f0:0 05a87e6a99494775:0 05a87e6a99494775:1 06ba7d480e54130e:0 06f0b85a7e477812:0 091d1a62bcf3c42e:0 0929ec08abe02d0a:0 0b2448449ee389f6:0 0b85f1a559f85222:0 0f266180c0af4895:0 129204ddb136f0e5:0 12f5d932fc06da75:0 15aa3efab5fa1110:0 15aa3efab5fa1110:1 16e70819c74381f5:0 178fef2ab651f5a0:0 194eb359bc237688:0 1a486188aeddab05:0 1cd8014a620d1729:0 1d087925431399c6:0 1e53635c9dd47284:0 215b8fb40537c086:0 2307ed76d715ada6:0 25c611f8cf797630:0 29ecb464438ecae2:0 2aa32ee08dfad65c:0 2adfa70bb4e6ca96:0 2c1dc0864e434b63:0 2c1dc0864e434b63:1 2c6efaa6bcbdaf7c:0 2efa0fb8aa04b01b:0 30b56a33eed6862c:0 30d968a537d0c8a6:0 30d968a537d0c8a6:1 345bf40137f6825e:0 371757b28012b435:0 372ad0b3aceb0a6a:0 3e5d9fa203bc6c5d:0 407db58ffa5c3c40:0 427a2187b7ed06d8:0 428fe0b3c8515a61:0 42c44f92cc9d6ea3:0 437ffc2876b22d08:0 437ffc2876b22d08:1 4b0d4f3d9ef8ce1a:0 50eba724a3b67678:0 5328a97ae933b0ed:0 54abddbb46ca0f19:0 5954fc819ab4b934:0 5ad91182799fd1ca:0 5da20a9c3f6bebf3:0 5f1a08ed56f8c48b:0 5ff652e8bbcf33d8:0 617652d0dde4d04f:0 62d117f3972d9fbe:0 63950329e3316ce0:0 63950329e3316ce0:1 63c461459b092f8d:0 6417a176124f1bb2:0 64c237d46b0065d1:0 64c237d46b0065d1:1 64c237d46b0065d1:2 67939233fe90dbf5:0 698c09a0c11e76aa:0 6a41685ac1a37a88:0 6c0632c5b0b66313:0 6df6fd5e211499d1:0 6df6fd5e211499d1:1 6e45235d8a825737:0 70464b93b65a5e6a:0 72e0dfbe3254e624:0 73d10060da2a2107:0 7448dec0c2f57c49:0 75c0372a25ccb0a2:0 762c729c773c2b96:0 7897555a37af9144:0 7b38b53a52dd31d9:0 7cec4cf9cbfed2aa:0 7cec4cf9cbfed2aa:1 7f55c3a91d0e0525:0 8092964307b43219:0 847c45f0c6dab55a:0 889e62fd0a6da6a7:0 8989380ff79930f1:0 8989380ff79930f1:1 8a9104fb503f8265:0 8dce24283e6e56db:0 8f9f3a241db88013:0 91fb22a63b665972:0 9236816ab8138479:0 926508b2933379a5:0 93cc83440803edc9:0 94a0e16fab16a8c3:0 95d5e871555333c2:0 968ce84e8792a227:0 97402aa4d40c97ff:0 9a1681c859a07143:0 9d594c637cd1b38a:0 9d594c637cd1b38a:1 9e242bc0e0d3b4aa:0 9eb0f92bf56aa37a:0 a2a23db395ec1d70:0 a31a865aa5af5389:0 a63452939a2b4641:0 a98637c243920f0a:0 aab8c1143d20fce0:0 ac558fbb3cedab48:0 ac558fbb3cedab48:1 ad31044ed3a4be4f:0 af54d09c5144f3d8:0 b0c4758ba369fe91:0 b1cf1e7706485bb8:0 b281cc176bbbe82e:0 b320137734e37226:0 b37045a3815e3e0d:0 b66aafe682d4ca4f:0 ba0ed6aa21481050:0 bdc73b37c589e616:0 c77898f0ffba1b57:0 cbde34a01d8f8abb:0 cc57166246b9c90d:0 d24519e1658f73ef:0 d51b7d8b17b566a3:0 d51e4e77bec2c3fe:0 d76808869da762f7:0 dae74eda8b8d4326:0 dd10731490125451:0 dddf30252e7a1645:0 de372009a0534cf0:0 de372009a0534cf0:1 e3acca53b67e267b:0 e65525167edc5355:0 e65aad4f0d7f1e1c:0 e8e7e19d32bc8c43:0 e9d62089207c7ff2:0 e9eef9c2211c090d:0 ea112cda67f7e089:0 ebde9e346d08d42e:0 ebde9e346d08d42e:1 ef37d4af7506faeb:0 f434b9e431ba4c03:0 f9853bf36b9548d3:0 f9fec1730567c771:0 fba245791ed82ad6:0 fba245791ed82ad6:1 fc9c399ed7258e2c:0 fe1f8848f3432c23:0
+apps/website/tests/landing/Alignment.browser.ts effect-jobs(no-if) 0410b69ee073b3aa:0 0749c90c1df974c2:0 0916d4d0539160d0:0 0ee8f39f4f6ff60c:0 104bafff6d55d218:0 1c5bd31f6a847fec:0 3c357c35a29addbe:0 3c720ce2ea8c49e9:0 4736defbd924b854:0 4736defbd924b854:1 67b522de2baf2c36:0 6c1b66267ef1468d:0 7f5539e481be9ed5:0 8e050c3ce039a0dc:0 8e050c3ce039a0dc:1 9271f3bd3508b7e6:0 ac354ceb50fc2a3b:0 b26d3dd20a872fbb:0 b26d3dd20a872fbb:1 d5773f123d62d315:0 ea1d8826b5ffa629:0 fbc4e878377e6846:0
+apps/website/tests/landing/Alignment.browser.ts effect-jobs(no-let) 72b930534fe6feea:0
+apps/website/tests/landing/Alignment.browser.ts effect-jobs(no-loop) 16e1bd8692b2d94e:0 1e65bfd91f237d60:0 341b29932413b3fc:0 679efd3282644ecc:0 83a471a4eb4d8763:0 8b17db1d4b007e8e:0 980d6a68c5d8de3f:0 fdaf392cf51a282b:0
+apps/website/tests/landing/Alignment.browser.ts effect-jobs(no-mutating-method) 0ae957acee8d8ab9:0 1414d374add87031:0 2735cb2fb754553d:0 3d6aec068e0a500c:0 4ac61c2f3cc95799:0 567af0ef2d0f3909:0 8757ae41d01bdddd:0 95b5de919b988f79:0 a5295d1ea6ace969:0 da4dee40c66b77f1:0 e2098ad97b9d3ec5:0 e2098ad97b9d3ec5:1
+apps/website/tests/landing/Alignment.browser.ts effect-jobs(no-mutation) 00c4cdf560bead41:0 2ef8d4cdd90f36df:0 5e8327905160c114:0 842102b6fa2c7fc9:0 8851ad74e1ebab50:0 c244265977366c0f:0 f3a87c89ca51c7bc:0 f468d4c39f8ad0a4:0
+apps/website/tests/landing/Alignment.browser.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/landing/Alignment.browser.ts effect-jobs(no-throw) 1fc521eca1398245:0 c0a51692a4f4a02e:0
+apps/website/tests/landing/Alignment.browser.ts effect-jobs(no-try) f0143c9e487674e5:0
+apps/website/tests/landing/Alignment.browser.ts effecttsgo(async-function) 4d3c558eb6e6f359:0 ab8cd62839f8da63:0 f14aced37aab1e1a:0
+apps/website/tests/landing/Alignment.browser.ts effecttsgo(global-console) 92ce880d7fdf5141:0
+apps/website/tests/landing/Alignment.browser.ts effecttsgo(global-json) d287a98120fa8d19:0 e27d950c6f12a672:0
+apps/website/tests/landing/Alignment.browser.ts effecttsgo(prefer-effect-array) 2976bd7e1371b47e:0 35e41ae2276a41ce:0 4b2cbc6d899e1209:0 4f29229f344a7dc4:0 61d67a344dc91f0b:0 84b750871d5b0f8d:0 8c9f7ed0463fa244:0 9bd1735d968fb100:0 b242991b54aec6bb:0 b7de99bc5ead4e32:0 b87e699910873a10:0 c1a91a3a5e2ea7a9:0 c21b6a0d65532706:0 d3829ffe2954c1f4:0 dd24dab5a79780ea:0 e51174bfda305fe1:0 edbfe4bc2fdfb3f7:0 f496cfeabc00c764:0
+apps/website/tests/landing/Alignment.browser.ts effecttsgo(prefer-effect-string) 13c4059f47014bd0:0 17629b9248b70774:0 4343ef88cc205e46:0 51002bcbc22048a1:0 82eca64c78cf2d7e:0 a531b69ff7809497:0 b22311cac4fe8e6a:0 b4ee454171b3dbc5:0 c068755382963c51:0 d830bc78f3b448ff:0 e5363b5b8738b2e0:0
+apps/website/tests/landing/Alignment.browser.ts effecttsgo(process-env) 06e0265ea93b052f:0 27f22e7f8388e339:0 343051ec4c3aaee0:0 6fd5a0a872e253ec:0 ac25248c43f58874:0 dcbb0577777c8d02:0
+apps/website/tests/landing/Alignment.browser.ts eslint(no-ternary) 161ea961cfcdad43:0 208c6bb3aa3e4c48:0 3293c945db256845:0 3bdd0d106431b3e5:0 4c8b5a8c1a42e717:0 4f7e303f52fbdb4a:0 5e22a14ba4c21b38:0 78c7b9391c0bfea1:0 870193bffa7136b9:0 a38df0f0ccc1e2ce:0 ac25248c43f58874:0 b77d3530e9422809:0 cad015bd5651d30a:0
+apps/website/tests/landing/Browser.ts effect-jobs(no-await) 0de525653594a7a6:0 38e74310e026fe77:0 487beffc9c1c8409:0 59f49d0cc2ecb9fc:0 642e1b7d3b04d68f:0 91abf6a6d5674310:0 d131fc956aaf782e:0 d730efa60ab7af8d:0 f5ffb6f5eecf03b6:0 f8c5a23da73391a7:0
+apps/website/tests/landing/Browser.ts effect-jobs(no-if) 0da3b59a61b3741c:0 ce64fc10d02dfc00:0
+apps/website/tests/landing/Browser.ts effect-jobs(no-loop) 8d2a9b5b0d207264:0
+apps/website/tests/landing/Browser.ts effect-jobs(no-mutating-method) aafc6c8adafb2f0b:0
+apps/website/tests/landing/Browser.ts effect-jobs(no-mutation) dc1755edd6ec8a2c:0
+apps/website/tests/landing/Browser.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/landing/Browser.ts effect-jobs(no-throw) adbb4aaba9e115f3:0 adbb4aaba9e115f3:1 df3db6f2f0aabe98:0
+apps/website/tests/landing/Browser.ts effect-jobs(no-try) 2c04a870291c6aac:0 c74e8b4e429c8334:0
+apps/website/tests/landing/Browser.ts effecttsgo(async-function) 12b45eb58b747881:0 1c4ac73fc6e9aeae:0 41a2f2421db949d0:0 c6a54b52a67044b5:0 e161371efd1c68c4:0
+apps/website/tests/landing/Browser.ts effecttsgo(global-json) 8ff034147dcbe410:0
+apps/website/tests/landing/Browser.ts effecttsgo(prefer-effect-string) 4de616c023e97dbf:0 f39cab26af31dad1:0
+apps/website/tests/landing/Browser.ts eslint(no-ternary) fedddf77eab30c0b:0
+apps/website/tests/landing/Controls.browser.ts effect-jobs(no-await) 05a87e6a99494775:0 05a87e6a99494775:1 05a87e6a99494775:2 06a8960a0b0d09ac:0 06a8960a0b0d09ac:1 091d1a62bcf3c42e:0 09d311e073af0346:0 0a44f3b053b81670:0 0a44f3b053b81670:1 0a44f3b053b81670:2 0a44f3b053b81670:3 0a44f3b053b81670:4 0a8a0119b56dfc60:0 0ca463e9ee45de4f:0 0d6657dd2f8e7dd7:0 0daa526c1898908d:0 11d71786179c8723:0 128fb58aaefdef02:0 128fb58aaefdef02:1 128fb58aaefdef02:2 13c07ab8938f4d27:0 13c07ab8938f4d27:1 13c07ab8938f4d27:2 13f4c9f2a29c84ee:0 1572d5718fbb8135:0 179b618d83a2ee67:0 182dfbb6a579714d:0 1900ca4647335add:0 194eb359bc237688:0 1b65fa35391ea441:0 1b65fa35391ea441:1 1b7b5f77a29fd183:0 1b7b5f77a29fd183:1 1bbb4e4b1fddd392:0 1be9ac7b66e0ef01:0 207d3d9a47d67fc2:0 215b8fb40537c086:0 22999e17d6d1775c:0 24104176926f1d4e:0 267802edea029ae3:0 2963894f600fb8fd:0 299fa327889c989d:0 299fa327889c989d:1 29bfa328235448e5:0 2f6aa06dc8470474:0 2f8be3e5a510ed01:0 2f8be3e5a510ed01:1 3237d8e943f4b367:0 3613cb1e8ca6d5e3:0 3613cb1e8ca6d5e3:1 3626fd95a7d0601c:0 36caf50144922ee6:0 378969fcc3ecd10a:0 38bded5bf12fc111:0 3d06ae3fbc044ddc:0 4176f876865b6583:0 4176f876865b6583:1 42e4a1587a37b7f8:0 42e4a1587a37b7f8:1 42e4a1587a37b7f8:2 42e4a1587a37b7f8:3 42e4a1587a37b7f8:4 44254a0d97a9b85c:0 467bc32cd1de2448:0 477fb61be955d4a8:0 47efe3c7d409885a:0 49027aae793715fe:0 4a5a6406bb2aede4:0 4bd01fbda2903f63:0 4bd01fbda2903f63:1 4c2f77be2e6996ed:0 4c511439543912bf:0 4feda3838a43ba7e:0 50f7b0f9d6bb991f:0 5155663602806e2a:0 5155663602806e2a:1 52e5672104f3031c:0 539a0e03b6ae05b5:0 568e88e2fcb5f790:0 59b48bc8b225f2f0:0 5bf82f4e7ed6ef6c:0 5bf82f4e7ed6ef6c:1 5bf82f4e7ed6ef6c:2 5bf82f4e7ed6ef6c:3 5bf82f4e7ed6ef6c:4 5c300c8b72ee61e9:0 5c300c8b72ee61e9:1 5c300c8b72ee61e9:2 5cc617a19667fbb8:0 5d36aaacef1ac66a:0 608270e720f3881c:0 608270e720f3881c:1 608270e720f3881c:2 614533dab310f234:0 6337c01d0b863c63:0 642e94dc46bc8fa4:0 6591595059bbd700:0 66827f2ca92fe560:0 6797d923763e92bf:0 6863546916a0b14f:0 6bff212524993b19:0 6d812247d2aba236:0 6df6fd5e211499d1:0 6df6fd5e211499d1:1 6df6fd5e211499d1:2 6ff750af96a54c28:0 7675e7855f838316:0 7992430058e38822:0 79f07026ee22162e:0 79f07026ee22162e:1 79f07026ee22162e:2 7b545f684161c05f:0 7b545f684161c05f:1 7d06a465a5eaec59:0 7d3f8f946b62277a:0 7ecae6a9ac1b5dea:0 8092964307b43219:0 8092964307b43219:1 823ab604b3f849c3:0 82c249982a0caf07:0 831476ca12f5b496:0 84bc369c477b3fec:0 84bc369c477b3fec:1 8d810bdd42e4781d:0 8ef96d46c09f9d20:0 8f9bc1fbbe933473:0 8f9f3a241db88013:0 906f780ff3654b68:0 9acebb450a56e8cc:0 9acebb450a56e8cc:1 9c13db3f2a9abcd7:0 9c17dedbc8aeaa14:0 9c17dedbc8aeaa14:1 9c17dedbc8aeaa14:2 9c17dedbc8aeaa14:3 9c4776fe5e7f1dac:0 9f9b329414811a3c:0 a04fd84f2cdc5a11:0 a4d12bc98885b9e7:0 a66a0b3e52af9676:0 a77171331e32aa72:0 a7dcb294f8375a17:0 a93f5a7c5a683d45:0 a9db220763c5250e:0 ab23433a095197fe:0 ab28b38f91e07b7b:0 ac558fbb3cedab48:0 ac558fbb3cedab48:1 b52b3e8e932ac132:0 b5e61dcb884c3b8f:0 b5f16aab705b6f51:0 b9435d636b464eb0:0 b97b0c930b58946b:0 bc616847e957189c:0 c2513e0a634acbe2:0 c390ca026a5d9625:0 c390ca026a5d9625:1 c390ca026a5d9625:2 c390ca026a5d9625:3 c390ca026a5d9625:4 c5cbdca2b948e419:0 c82ec425e29f3e46:0 cbb137840f1bbee5:0 cc6f07e58b21ee84:0 cf12ea142a99be14:0 cfd5a5f7614dc79a:0 d1621c4ea4d6fa19:0 d20b0648745a3b09:0 d747dc43174b9c7a:0 d88c2075d07bf0f0:0 d9779d47fa29142a:0 d98d0299bcb061e4:0 da49899e12345e5a:0 dd93aa89ea286254:0 dd9caefe3301e7c4:0 de372009a0534cf0:0 e12cfdb2e1857f91:0 e18e720b0cad4f35:0 e1ff135797e2f60c:0 e232e918885858a3:0 e3d2fb1e5215b40b:0 e3d2fb1e5215b40b:1 ebde9e346d08d42e:0 ebde9e346d08d42e:1 ebde9e346d08d42e:2 ece7d680b55cdee1:0 ee746102199aeeda:0 ef13293221308e2e:0 f06b01b2f1839190:0 f158d4bc5a28dd11:0 f2e449acf95b4c98:0 f61b8c15ea375bf6:0 f62efeeb542653fe:0 fc9b2e595dac2d0d:0 fc9b2e595dac2d0d:1 fc9b2e595dac2d0d:2 fc9b2e595dac2d0d:3 fc9b2e595dac2d0d:4 fd2e612d2b85f436:0 ffce9727c7f8095d:0 ffce9727c7f8095d:1 ffce9727c7f8095d:2
+apps/website/tests/landing/Controls.browser.ts effect-jobs(no-if) 104bafff6d55d218:0 23423a4951ab658b:0 994afcd48e80bbe3:0 b038f19d9b9e9e0c:0 f6c686d82231a102:0
+apps/website/tests/landing/Controls.browser.ts effect-jobs(no-let) 65367332c7c8a493:0
+apps/website/tests/landing/Controls.browser.ts effect-jobs(no-loop) 1c22432a6ecef138:0 a55e5b8e08003aaf:0 a55e5b8e08003aaf:1 eada40b9a6edbb21:0
+apps/website/tests/landing/Controls.browser.ts effect-jobs(no-mutating-method) 05ad1fd2bbbed31e:0 453c9937ea3c4ae4:0 bdc8945a239ee4dd:0 bdc8945a239ee4dd:1 dd6d1a2d2a219d4d:0 fbeab390d7996dcd:0
+apps/website/tests/landing/Controls.browser.ts effect-jobs(no-mutation) 28fb25f3fa437032:0 49fc51bbdb67baed:0 57128dcd6bf1aa9f:0 65c19c77f47d580c:0 6db7c268f065316c:0 73dda0b4c2bf7f12:0 9baf3ef6787d32de:0 dd76eba4277bf032:0
+apps/website/tests/landing/Controls.browser.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/landing/Controls.browser.ts effect-jobs(no-throw) 08c7cda235451a06:0 1fc521eca1398245:0 b2e01ae3613d6839:0 c096167b8e6e243a:0
+apps/website/tests/landing/Controls.browser.ts effect-jobs(no-try) f0143c9e487674e5:0
+apps/website/tests/landing/Controls.browser.ts effecttsgo(async-function) 760d64fd3a92d1e4:0 773beb7df569aad0:0 7762e158c6f2d853:0
+apps/website/tests/landing/Controls.browser.ts effecttsgo(global-console) 92ce880d7fdf5141:0
+apps/website/tests/landing/Controls.browser.ts effecttsgo(global-date) 2f6bca24f49d1d91:0 cd9a8fad96747dab:0
+apps/website/tests/landing/Controls.browser.ts effecttsgo(global-json) 3acf79d6c27819cd:0
+apps/website/tests/landing/Controls.browser.ts effecttsgo(prefer-effect-array) 1b15b81ae7ed7b8f:0 2d70739b349ae8ee:0 546210501b9a60c5:0 957e2e9b1b534fee:0 957e2e9b1b534fee:1 96c248a82b3c9c95:0 bbd2ce111c77575e:0
+apps/website/tests/landing/Controls.browser.ts effecttsgo(prefer-effect-string) c55d6bb9d74e3abb:0
+apps/website/tests/landing/Controls.browser.ts effecttsgo(process-env) 43fc2b5504fe6df4:0
+apps/website/tests/landing/Controls.browser.ts eslint(no-ternary) 4e837b0f6f41c2f9:0
+apps/website/tests/landing/Preservation.ts effect-jobs(no-await) 11aebab91f98ee64:0 2c454ed270d3ccce:0 458185a98e34c73e:0 4a1680d80ad39796:0 4c70d00d1ef2c658:0 881c50d8a2068ddf:0 a5cf170f20388582:0 a9663939647dad8f:0 d29c0a905a00e730:0 f1237f4371edea26:0 ffc990ac4f05e261:0
+apps/website/tests/landing/Preservation.ts effect-jobs(no-let) 990b9aa2180a2d62:0
+apps/website/tests/landing/Preservation.ts effect-jobs(no-loop) 8727e60a2e138c1b:0
+apps/website/tests/landing/Preservation.ts effect-jobs(no-mutating-method) 0916a16d6982b8ee:0 41d941f46c2d3d96:0 a692d0bc066afaac:0 b5279afd7043e65f:0
+apps/website/tests/landing/Preservation.ts effect-jobs(no-mutation) bb892223bf8be269:0
+apps/website/tests/landing/Preservation.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/landing/Preservation.ts effect-jobs(no-throw) ed636ff43448c23e:0 ed636ff43448c23e:1
+apps/website/tests/landing/Preservation.ts effect-jobs(no-try) 2c04a870291c6aac:0 2c04a870291c6aac:1
+apps/website/tests/landing/Preservation.ts effecttsgo(async-function) 64f03530cd599911:0 72a772ac0150d4ba:0 b0b8fcd0a09d21f6:0 c1a7d928a28694ec:0 f6539139d98989a1:0
+apps/website/tests/landing/Preservation.ts effecttsgo(global-json) e0fba84a8b361219:0
+apps/website/tests/landing/Preservation.ts effecttsgo(prefer-effect-array) 5f00126aef5c2c07:0
+apps/website/tests/landing/Preservation.ts effecttsgo(prefer-effect-record) 160de1de23594f58:0
+apps/website/tests/landing/Preservation.ts effecttsgo(prefer-effect-string) 27f24563fc4e8e87:0 4d346d5634db2423:0 be787c9a733690b5:0 c192102aed5208b1:0 cfc4181ac7c90a6f:0 eb301b7b9d4fe9d2:0
+apps/website/tests/landing/Preservation.ts effecttsgo(schema-sync) 901da4d3a1c56e3d:0 b6024f7d14e54027:0
+apps/website/tests/landing/Preservation.ts eslint(no-ternary) eea33fb40413b554:0 f008ed5c20fb3835:0
+apps/website/tests/landing/Rows.browser.ts effect-jobs(no-await) 00d5e9e8f668814c:0 02ecdf422ca49c17:0 02ecdf422ca49c17:1 047409c277cab7c8:0 04ed9060772a33e1:0 059b2f76ccd408e8:0 05a87e6a99494775:0 05a87e6a99494775:1 05a87e6a99494775:2 05f72d0737927708:0 07dbb296f613447a:0 08607faa7ec1220d:0 091d1a62bcf3c42e:0 0a44f3b053b81670:0 0a44f3b053b81670:1 0a525474a2cc2ae4:0 0e01b55ee5440132:0 0e01b55ee5440132:1 0f95b5b228fe4df5:0 11d71786179c8723:0 13c07ab8938f4d27:0 13c07ab8938f4d27:1 13c07ab8938f4d27:2 1586ed62dcc84b71:0 182dfbb6a579714d:0 182dfbb6a579714d:1 1917cb43c545c1c5:0 1b65fa35391ea441:0 1b65fa35391ea441:1 1b7b5f77a29fd183:0 1be6e8b5bc76e5fd:0 1be6e8b5bc76e5fd:1 1c365a9fd4b49a03:0 1e53635c9dd47284:0 22a162cebdf529fd:0 22dc49a74e92594b:0 22dc49a74e92594b:1 22dc49a74e92594b:2 23d728cc9d409791:0 23d728cc9d409791:1 24104176926f1d4e:0 24237302f0a3fecc:0 27262eef66c80541:0 289d663911afdb7d:0 299fa327889c989d:0 299fa327889c989d:1 299fa327889c989d:2 304179820a9d8ee6:0 3237d8e943f4b367:0 3432a1360db41110:0 35cd1993d0cdb920:0 35cd1993d0cdb920:1 372cfd7cfb060089:0 3cf77ac59d930979:0 3e7f691d33893be9:0 3ed16da881b7b643:0 40b0445630b64aa9:0 437ffc2876b22d08:0 43fb790aa049fc20:0 467bc32cd1de2448:0 467bc32cd1de2448:1 4a1ca84a0237d138:0 4a1ca84a0237d138:1 4a1ca84a0237d138:2 4a1ca84a0237d138:3 4c511439543912bf:0 4cd651e2585cf79e:0 4d0eff8ac19d1d44:0 4f5f1174db010015:0 4fe4d52df48a575d:0 5784f2d9f6909bcf:0 5880cbbdd951ef97:0 5880cbbdd951ef97:1 59752eae8e2dd4d3:0 5ba5f862869b9934:0 5bf82f4e7ed6ef6c:0 5df2d867edab3deb:0 5edae63162a1793a:0 5f783098c035f771:0 608270e720f3881c:0 608270e720f3881c:1 6183a38be9bc6018:0 625f4c4d2095264a:0 633ec6c839e83fb3:0 6591595059bbd700:0 6591595059bbd700:1 6797d923763e92bf:0 67a75bc68548a59d:0 680a1c7f8f19e4c5:0 68acad4c6d35e294:0 6a92f9ea2505f9ba:0 6d7fbd66b36bb10e:0 6df6fd5e211499d1:0 6df6fd5e211499d1:1 70ee0ccf850c0f9a:0 7284e0787bfdaacf:0 7390d3254bec2585:0 7656272f08710177:0 78573c1be7e2fe1b:0 7992430058e38822:0 7992430058e38822:1 79afd187917d9699:0 7b545f684161c05f:0 7b545f684161c05f:1 7b545f684161c05f:2 7d89e44c31229676:0 80c38eaf1848b220:0 80e8f278a0fa4749:0 83a73575fa70f5d1:0 84af011353d65b02:0 84bb31c7194ea14d:0 84bc369c477b3fec:0 84bc369c477b3fec:1 864bdd0568aa7d38:0 8a41f584b97c3a35:0 8ceae3e8c5556a5b:0 8d810bdd42e4781d:0 8f9f3a241db88013:0 91a70a7d77320efa:0 926935505f10c96d:0 926935505f10c96d:1 926935505f10c96d:2 96449b1be2c10942:0 9683db0844b369fe:0 97402aa4d40c97ff:0 97c4c67ca0ea6b3b:0 9861a77cb7a10d90:0 9f9b329414811a3c:0 9f9b329414811a3c:1 a246a47c8417f646:0 a4d12bc98885b9e7:0 a4d12bc98885b9e7:1 a4d12bc98885b9e7:2 a66a0b3e52af9676:0 a77737a00af9a638:0 a87fc524a55e02b8:0 aa3160fa4b0bd552:0 ac558fbb3cedab48:0 ac558fbb3cedab48:1 acacf0bcfe27b571:0 afb2502105747968:0 afb2502105747968:1 afb2502105747968:2 b3bba8c934ca0f96:0 b5e61dcb884c3b8f:0 b5e61dcb884c3b8f:1 b7ef487dd66fea39:0 b927f5cf8b2e3ebb:0 b9e7a74f0ba9b5dd:0 bd7fb9c7555fd3f4:0 be135d8d9c7eca28:0 be135d8d9c7eca28:1 be135d8d9c7eca28:2 be135d8d9c7eca28:3 bfc94772318d4858:0 bfc94772318d4858:1 c0034d2007d6e3c8:0 c0b97e7bc2a9d0e1:0 c390ca026a5d9625:0 c390ca026a5d9625:1 c4e0939ce9af1b09:0 cdf9f37b676eed4e:0 d292f898aa877323:0 d87717c2b9ffd0a7:0 d87717c2b9ffd0a7:1 d87e52627c309aea:0 d88c2075d07bf0f0:0 da583dc8f36fccc3:0 db393c5e2788a26c:0 dbbb5b0a10a443dc:0 de372009a0534cf0:0 e1bc210fcbc6c5ad:0 e48c9f13181f46d5:0 ea80d1f224fcfd78:0 ebbc6b88bed12ac8:0 ebde9e346d08d42e:0 ebde9e346d08d42e:1 ec5aea1cd33757c2:0 f2b234c0d734b1b2:0 f5ea10a38ccfb414:0 f5ea10a38ccfb414:1 f6052eefd96cae1b:0 f83e8061c24e0b08:0 fc8a528ba614d998:0 fc8a528ba614d998:1 fc9b2e595dac2d0d:0 fc9b2e595dac2d0d:1 fc9b2e595dac2d0d:2 fc9b2e595dac2d0d:3 ffce9727c7f8095d:0 ffce9727c7f8095d:1 ffce9727c7f8095d:2 ffce9727c7f8095d:3 ffce9727c7f8095d:4
+apps/website/tests/landing/Rows.browser.ts effect-jobs(no-if) 13f9608d20a85f99:0 4b88b61725ab3f9e:0 67b522de2baf2c36:0 8af29a8cb52a9d52:0 8af29a8cb52a9d52:1 8af29a8cb52a9d52:2 b4e8b4ef1ae3bfde:0
+apps/website/tests/landing/Rows.browser.ts effect-jobs(no-let) 691102bb7505de85:0 691102bb7505de85:1 8a133f580e456b62:0
+apps/website/tests/landing/Rows.browser.ts effect-jobs(no-loop) 0d71243739c83f77:0 1c22432a6ecef138:0 d0dbd3b331a45217:0 d77589484d59288c:0 f8d24b6c5e978d2d:0 f8d24b6c5e978d2d:1
+apps/website/tests/landing/Rows.browser.ts effect-jobs(no-mutating-method) 0f170a2cd8966d99:0 1273674aabb6f970:0 4f2690b5df10f585:0 50f8d99d882e6cf4:0 52e8e251da32a4a7:0 657bd4a90345c6c9:0 a83bb775cb07fe5f:0
+apps/website/tests/landing/Rows.browser.ts effect-jobs(no-mutation) 6f063eeae819311e:0 ab4988fc1393b4bd:0 ab4988fc1393b4bd:1 f40a9ed361942d65:0
+apps/website/tests/landing/Rows.browser.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/landing/Rows.browser.ts effect-jobs(no-throw) 1fc521eca1398245:0 a873b57b5462fa08:0 b96db4abae86c383:0 c4cfe7ea10222b0f:0
+apps/website/tests/landing/Rows.browser.ts effect-jobs(no-try) f0143c9e487674e5:0
+apps/website/tests/landing/Rows.browser.ts effect-jobs(prefer-collection) 07f3dc49a408d023:0 6a243b3dc6589140:0 7d8007e5ba921b28:0
+apps/website/tests/landing/Rows.browser.ts effecttsgo(async-function) 017e6f3173546a96:0 19a10c0912bdddea:0 6a82d1f85222c159:0
+apps/website/tests/landing/Rows.browser.ts effecttsgo(global-console) 92ce880d7fdf5141:0
+apps/website/tests/landing/Rows.browser.ts effecttsgo(global-json) 60f1358cdd0ec2e8:0
+apps/website/tests/landing/Rows.browser.ts effecttsgo(prefer-effect-array) 05d59889d5bebb0c:0 078779a6924cd54a:0 1c91985d492061c6:0 21d3bf2614041945:0 236fd201699d13b0:0 3f7aae71e6f2435f:0 40e4c0cbd30bd822:0 59fbad8ac3ecc9c3:0 9fb80c7ca2226f0a:0 a70d103378cc2200:0 ade99e8c1c946785:0 ade99e8c1c946785:1 bdfb401961d24bed:0
+apps/website/tests/landing/Rows.browser.ts effecttsgo(prefer-effect-string) 6714d567b44617ad:0
+apps/website/tests/landing/Rows.browser.ts effecttsgo(process-env) 332a0a80c4dfc807:0
+apps/website/tests/landing/Rows.browser.ts eslint(no-ternary) 2d140f2ab21f4689:0 40c150c76408b463:0 5df3def55752fea2:0 5df3def55752fea2:1 7b6acc2d360c3c95:0 82e29643e21a2a99:0
+apps/website/tests/landing/SharedStyles.ts effect-jobs(no-await) 172921bd741ac699:0 23162fd2cbb77560:0 33b9bcdc2bacea66:0 3acffa8c134f9e2a:0 3dde2e788f1ed180:0 4a80c0b5cea8691e:0 5ab7fa26741601f8:0 5ab7fa26741601f8:1 7ea6c6325f6cbe06:0 8a0359ffe60cc337:0 94dd1332215a79d6:0 962d5039d3a389ab:0 a5b40c42fa77f17d:0 ad981b0b30a2ab18:0 be6028e0d4293797:0 bef064d9fdb98691:0 ce31ed17ae398ef6:0 dff165f056118563:0
+apps/website/tests/landing/SharedStyles.ts effect-jobs(no-if) 1fc53a5807ae686e:0 22442882ec916e9d:0 3bc675b4495bed2d:0 4783f398b50ea203:0 4ba3d6cb9280e549:0 ba853475e7160992:0 cc9cfb0c3be18883:0 d9e14f9f0ed0ad66:0 e05abcfb58eb79ed:0
+apps/website/tests/landing/SharedStyles.ts effect-jobs(no-loop) 416925c22819826a:0 929dee65c7045b97:0
+apps/website/tests/landing/SharedStyles.ts effect-jobs(no-mutating-method) 121aa7f4ba0216c6:0 677bf67272dd7d8e:0 7e150d7386740cab:0
+apps/website/tests/landing/SharedStyles.ts effect-jobs(no-mutation) c13f2df2ae34f31a:0 c487c66ead671637:0
+apps/website/tests/landing/SharedStyles.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/landing/SharedStyles.ts effect-jobs(no-throw) a3aa8e84b803b8e2:0 a648b9db0b762aa9:0 c968d9e7d8b96045:0
+apps/website/tests/landing/SharedStyles.ts effecttsgo(async-function) a07960735d81f539:0
+apps/website/tests/landing/SharedStyles.ts effecttsgo(prefer-effect-array) 0931af7530a75e35:0 15e8883f45629785:0 2a3df46454b53d68:0 3c09ac579f9b88bb:0 6c5e99066174c49f:0 72e5bb8d76174718:0 aec2bcf43e629902:0 b667447b0c62f433:0 e92a6b3787719e0b:0
+apps/website/tests/landing/SharedStyles.ts effecttsgo(prefer-effect-string) 3f56a1737feeae78:0 4cd77d683231d7e3:0 6ace24544738bf2e:0 a4137e6be92b6231:0
+apps/website/tests/modernization/Axe.ts effect-jobs(no-await) 42bcdd87b8d7f0a6:0 56e7521f498d4a38:0
+apps/website/tests/modernization/Axe.ts effecttsgo(async-function) 658eecf55b259c03:0 b5f0d395608f34a2:0
+apps/website/tests/modernization/Axe.ts effecttsgo(prefer-effect-array) 78652aadd80e6ffb:0 f8f2ee964eced756:0
+apps/website/tests/modernization/BrowserMount.tsx effect-jobs(no-await) 6e3d494d7a3238fc:0 eacd22d4ead36063:0
+apps/website/tests/modernization/BrowserMount.tsx effecttsgo(async-function) 48fbe840d21269f9:0 64eaa882256509d4:0 b858ebe47178f0f1:0 e8843e0280c5863b:0
+apps/website/tests/modernization/Field.browser.tsx effect-jobs(no-await) 4735dc5395bd468a:0 5d5f8d636d9ff363:0 834803a107eb7bf6:0 d28be8414022d34b:0 d28be8414022d34b:1 d28be8414022d34b:2 d28be8414022d34b:3 ea792f70e1c462eb:0
+apps/website/tests/modernization/Field.browser.tsx effect-jobs(no-let) 204f614f12556dc9:0 c04b5ffb4d6a3dff:0
+apps/website/tests/modernization/Field.browser.tsx effect-jobs(no-loop) f899b73d830abfd0:0
+apps/website/tests/modernization/Field.browser.tsx effect-jobs(no-mutation) 03b4bcfc168e6608:0 03b4bcfc168e6608:1 03b4bcfc168e6608:2 03b4bcfc168e6608:3 070b985b9d06344d:0 1cc41a8302fc16c8:0
+apps/website/tests/modernization/Field.browser.tsx effect-jobs(prefer-collection) 3b2503acf4f1c277:0 579f3a4a81e54389:0
+apps/website/tests/modernization/Field.browser.tsx effecttsgo(async-function) 102a4f4d7a5c8864:0 29f1ff9052390e57:0 46e9e2bbab6b1f3c:0 ccf72772401bc5cc:0 df94b90f1b96dc7e:0
+apps/website/tests/modernization/Field.browser.tsx effecttsgo(prefer-effect-array) 28660d6a2c2558d4:0 8f708a8771c620b0:0
+apps/website/tests/modernization/FixtureServer.ts effect-jobs(no-await) 10804d01fc88849f:0 11f419cbd4548236:0 12472b7841cb7884:0 17a6d0e99aea5aca:0 3058c54f9fe34240:0 467716b2ad9c45c0:0 535b42f7e93067bb:0 5b465bf38559176d:0 7b61c3791a74b89e:0 e5b622099c8fb212:0 f1149ef3dc292736:0 f2ba2c3b3b9b877c:0
+apps/website/tests/modernization/FixtureServer.ts effect-jobs(no-if) 62eb085c0a56197c:0 ae66078eb129a7a8:0 be0bb6d4ac299771:0
+apps/website/tests/modernization/FixtureServer.ts effect-jobs(no-let) 46ec25b10776a42f:0
+apps/website/tests/modernization/FixtureServer.ts effect-jobs(no-mutation) 451ff8609a3ebf94:0
+apps/website/tests/modernization/FixtureServer.ts effect-jobs(no-throw) 4a4f37f5348a2035:0 9f4b964b37990427:0
+apps/website/tests/modernization/FixtureServer.ts effect-jobs(no-try) 2c04a870291c6aac:0
+apps/website/tests/modernization/FixtureServer.ts effecttsgo(async-function) 12b45eb58b747881:0 25959d2db3b06d93:0 8752b703c0dda5b3:0 b2891c535a822269:0 f1cebcc140aaf2ee:0
+apps/website/tests/modernization/FixtureServer.ts effecttsgo(new-promise) 1f377c58413316b6:0 23bc6ae3c978896b:0 6462e1a0e68e853b:0
+apps/website/tests/modernization/FixtureServer.ts effecttsgo(prefer-effect-string) 8360c28d3b30de9b:0 cfdfd5175396dc00:0
+apps/website/tests/modernization/FixtureServer.ts effecttsgo(process-env) 256faea18d42df47:0 af96c45f740763bd:0
+apps/website/tests/modernization/FixtureServer.ts eslint(no-restricted-globals) 0e50ff296ae37990:0 3edc567f30144a32:0 407b378688dde26d:0 89984961a797e41c:0 b7b0a5e6affe3724:0
+apps/website/tests/modernization/FixtureServer.ts eslint(no-ternary) 049a99d1603c15a0:0 2e66fb7054684c83:0 6f8728169645c441:0 af96c45f740763bd:0 f478481c4630c049:0
+apps/website/tests/modernization/FixtureServer.ts typescript(no-restricted-types) 1d7d126e8942f8fe:0 2cd41dec3ff8fe79:0 494643d3aeeb29f2:0
+apps/website/tests/modernization/Guide.ts effect-jobs(no-await) 784e41232a22714e:0
+apps/website/tests/modernization/Guide.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/modernization/Guide.ts effecttsgo(async-function) 6d154f7865b6bc04:0
+apps/website/tests/modernization/Projects.ts effect-jobs(no-if) 59e3d929161084c6:0 74ea360cdd885746:0
+apps/website/tests/modernization/Projects.ts eslint(no-ternary) b40f4db5e9ff971d:0
+apps/website/tests/modernization/ProviderLifecycle.ts effect-jobs(no-await) 091d1a62bcf3c42e:0 102cb649ee21d152:0 1e53635c9dd47284:0 39208137be149ec4:0 477fce6218039df0:0 84ed56dbaf184d31:0 958539a34b099c09:0 ce0c8d16090a3675:0 ce0c8d16090a3675:1 d2dcdc127c5fa14e:0 d505c223b9907f77:0 e45ef80afa3723bb:0
+apps/website/tests/modernization/ProviderLifecycle.ts effect-jobs(no-global-time) 46cac502aba3061b:0 fc01d049e624a33b:0
+apps/website/tests/modernization/ProviderLifecycle.ts effect-jobs(no-if) 014024fdebdb2b47:0 323954527427bd6f:0 61fd13bc8eb21142:0 b738a7482cdf2831:0
+apps/website/tests/modernization/ProviderLifecycle.ts effect-jobs(no-let) 29945f049dd335f4:0 5959089b6b3e5e5d:0 5967edba65b1384e:0 5a35577230876a9e:0 bb92278467b19695:0
+apps/website/tests/modernization/ProviderLifecycle.ts effect-jobs(no-loop) 4e1978bf89372853:0 9448b6be91c5a150:0 b55029638ac8ef11:0 bc936feef136e906:0 d479366c1cad35df:0
+apps/website/tests/modernization/ProviderLifecycle.ts effect-jobs(no-mutating-method) 4eda9f8be7330709:0 5c4442ca34db2f73:0 6141fdbba1dc5f2d:0 c99daf4367757e18:0
+apps/website/tests/modernization/ProviderLifecycle.ts effect-jobs(no-mutation) 394327e47f92239e:0 625fab537132fa41:0 926ccf92c81e833c:0 92c0f4caae654289:0 b96f91f80b1d560c:0 dd96f71fba4a3e0f:0 ee4b559a02d32e9a:0
+apps/website/tests/modernization/ProviderLifecycle.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/modernization/ProviderLifecycle.ts effect-jobs(no-throw) fb60002afacdef7a:0
+apps/website/tests/modernization/ProviderLifecycle.ts effect-jobs(no-try) 2c04a870291c6aac:0 f12a8d46c72ff3b5:0
+apps/website/tests/modernization/ProviderLifecycle.ts effect-jobs(prefer-collection) 6601bce0f64fa5e4:0
+apps/website/tests/modernization/ProviderLifecycle.ts effecttsgo(global-console) a81fec631361ce4d:0 b6e64e035f7d8abe:0
+apps/website/tests/modernization/ProviderLifecycle.ts effecttsgo(global-json) 4dfd7376682f716b:0 db6c81322a2f5a0a:0
+apps/website/tests/modernization/ProviderLifecycle.ts effecttsgo(new-promise) 9738f5842a7e0c1f:0 9738f5842a7e0c1f:1
+apps/website/tests/modernization/ProviderLifecycle.ts effecttsgo(prefer-effect-array) 180044e329f22d28:0 30aba38edc225f35:0 3e37a0a81cc169b2:0 76caafebcef344e7:0 9696dd5be5677089:0 b7a9960a326216e9:0 c415ef20694559fd:0 d18c6809c175f8f2:0 d8e1845f0380c372:0 f9b0bdb2724d0cf8:0
+apps/website/tests/modernization/ProviderLifecycle.ts effecttsgo(prefer-effect-string) 4af330a77b3b3f19:0
+apps/website/tests/modernization/ProviderLifecycle.ts eslint(no-restricted-globals) 08aecdd905fc6df5:0 08aecdd905fc6df5:1
+apps/website/tests/modernization/ProviderLifecycle.ts eslint(no-ternary) 5dd17b76785a2e1b:0 6910b656d1dd2c9d:0 c37a6297d42c8efc:0
+apps/website/tests/modernization/Runner.ts effect-jobs(no-await) 971b21d86c730c2f:0 a2dabec952377aea:0 bdf4bc965ab8979f:0 f4e9145a0aca651c:0
+apps/website/tests/modernization/Runner.ts effect-jobs(no-if) 288ad1c84afb375b:0 792f52a593b97e03:0 abdb60c49f2ed40a:0
+apps/website/tests/modernization/Runner.ts effect-jobs(no-let) 1b8b29fae9a3a40a:0 bc89231528069142:0
+apps/website/tests/modernization/Runner.ts effect-jobs(no-mutation) 97cf4253dfcae14e:0 a7ce6923d75dcd24:0 c2dd2c0353720f13:0
+apps/website/tests/modernization/Runner.ts effect-jobs(no-throw) 4500b48540515fd3:0 adbb4aaba9e115f3:0 adbb4aaba9e115f3:1
+apps/website/tests/modernization/Runner.ts effect-jobs(no-try) 2c04a870291c6aac:0
+apps/website/tests/modernization/Runner.ts effecttsgo(async-function) b02561f051d814d7:0
+apps/website/tests/modernization/Runner.ts eslint(no-ternary) 0950bdcf384a091e:0 33ba7705ac890724:0 34381aa03a127929:0 49816171ab06ec9c:0 4cdaac14afb36114:0 4fe6f0e28ce2b57b:0 733e477c0a6e3d73:0 e16d533429c79113:0 f7b5acf5423fc23f:0
+apps/website/tests/order-tutorial/Content.ts effect-jobs(no-if) 865cc14efe144086:0 ca58f50918bc89ed:0
+apps/website/tests/order-tutorial/Content.ts effect-jobs(no-loop) 6f9e64279bccbf5f:0 aca5b712eec9f9e3:0 bce09f112529c997:0 f9a124457a40279e:0
+apps/website/tests/order-tutorial/Content.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/order-tutorial/Content.ts effect-jobs(prefer-collection) 6ea437b42e349512:0 77f4e92d7affa111:0
+apps/website/tests/order-tutorial/Content.ts effecttsgo(global-console) 2aac9f11b66e7b96:0
+apps/website/tests/order-tutorial/Content.ts effecttsgo(prefer-effect-string) 075c43efe50df3ae:0 41384f028b652003:0 41d85ddb8d7f4090:0 6e75e3bdee98ce88:0 9a6f4e128cab9d77:0 9d9796571cb87e3c:0 c07bd9bb664e8312:0
+apps/website/tests/order-tutorial/Corrections.ts effect-jobs(no-await) 04eb68c0f4807c25:0 0588aaea1a5c8786:0 0745cbfd15f1d32c:0 080ed5264a27b36a:0 0d9b89bf47fb899d:0 0dd323a5876e9c71:0 0e61726b75eb181e:0 11c10501c4cceb85:0 1a62c028282005e9:0 1ae07cc28d00dd3a:0 1b3fd47a74715a05:0 1c36c2c20c2f7ea8:0 20128a9254499a6d:0 21d5129d56f8a033:0 21d5129d56f8a033:1 2551809a609b2439:0 2637e65bb36bc905:0 277181075161927b:0 2d98346df773d2ff:0 30dcc87187aa827d:0 32febba883faab94:0 331ab7f2382b6e49:0 344ab62588e43dab:0 3a9802e4b7cfc653:0 3b3c3b304f66ad2e:0 3c883e0d89682ac4:0 3f31b610b7ab810a:0 42176ec4bdcef3df:0 4674b1fe194407e8:0 47a4a990440f4269:0 4b614ee402752b17:0 4c943f904b49cc3e:0 4d16656eb50bb7ce:0 50121e8778ac02a8:0 5441edb6f4c6f686:0 5b3f11165d97b781:0 5b3f11165d97b781:1 5d073f6b61a92797:0 62862c7c254f72c6:0 67b43fe818b62b46:0 6d31f8424da6d32f:0 704715e694529161:0 71b0cc6abbb84b0f:0 74b018d707629a7f:0 74fe01c58905fd44:0 790a7583757cce21:0 821f3821694996c9:0 8e772f44fb4973de:0 92016969229fc77b:0 9235c5b87457a23b:0 a1799366073a130e:0 a24ac5703de232e0:0 a3b8d62cf78235f1:0 a625265491ee06f0:0 a7b9fa282d07e3b5:0 aa0cd18009d61f9d:0 b19b116c629d49f7:0 b202a5402e7f069d:0 b2e69327d02e4718:0 b44d1952a91ca722:0 b5caa0de6d78214b:0 bc063e32a98c3b9c:0 bec6504129ff870e:0 c07572825fd9273c:0 cd0b4eda4e82a108:0 cee9b967570b0eb2:0 d04792b88a19b06e:0 d3dd032e77a3213d:0 d3e84ea7e667111a:0 d45062911c258c35:0 d7bc84bf758005e2:0 dae160696bf3b432:0 ddd2a2c8e6b7bff4:0 df9951aa7c7a364d:0 e2b1be35c2f7fa90:0 e3436ab0ec5323fa:0 e539f5a8d079ef5b:0 e6204f32d18476f3:0 e7d0391c4c2a7262:0 e7d059832877e73f:0 e921335cca09e6e3:0 e97d0d26707b8d0d:0 ea615cfc38665e30:0 ed9616c39a73e52d:0 f528596e26b07b0f:0 f7c113aa33253cf5:0 f8d65e01760f2e5b:0
+apps/website/tests/order-tutorial/Corrections.ts effect-jobs(no-if) 0c9dc4f08d94f566:0 29a5dc8b8941c95d:0 7f567761d3982324:0 c62ef72ad513afce:0 c62ef72ad513afce:1 cfa415ca2dc6d96d:0 e45cd753361261b9:0
+apps/website/tests/order-tutorial/Corrections.ts effect-jobs(no-let) 4b856819087cdd3d:0 6e40c91f3318aef7:0
+apps/website/tests/order-tutorial/Corrections.ts effect-jobs(no-loop) 199f421f9962241a:0 330adc8e921f83af:0 59c887d91ff63e6e:0 5a6f1dd47f275ebc:0 66771bc5c25b8468:0 a3ce9473fea09731:0 b783d52db21fea83:0 d747832625b12785:0 d747832625b12785:1 e392b5a2bad581be:0
+apps/website/tests/order-tutorial/Corrections.ts effect-jobs(no-mutating-method) 14e089282962b305:0 80bac619e1e9d8ae:0 d5c4999103955ab3:0 dfa480c645e71420:0 ed0388a3b9059367:0 f04dd7f3c4f8ff3e:0
+apps/website/tests/order-tutorial/Corrections.ts effect-jobs(no-mutation) 3e240b8fa56042e9:0 6d33845340cc958a:0 98043790772dac72:0 c41b78d84d441507:0
+apps/website/tests/order-tutorial/Corrections.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/order-tutorial/Corrections.ts effect-jobs(no-throw) 3d5907da319cf17d:0 4b4ec7eae63e88e0:0 719b39069579c2ad:0 78415099edeffff8:0 d02d7bb7eeb6904e:0
+apps/website/tests/order-tutorial/Corrections.ts effect-jobs(no-try) 2c04a870291c6aac:0 f0143c9e487674e5:0
+apps/website/tests/order-tutorial/Corrections.ts effect-jobs(prefer-collection) d0134ac09b50266d:0
+apps/website/tests/order-tutorial/Corrections.ts effecttsgo(async-function) f3ec93dad76bfae0:0
+apps/website/tests/order-tutorial/Corrections.ts effecttsgo(global-console) a81fec631361ce4d:0
+apps/website/tests/order-tutorial/Corrections.ts effecttsgo(global-fetch) 9cfbdf8ee613b51d:0
+apps/website/tests/order-tutorial/Corrections.ts effecttsgo(global-json) 3ed74b5245cbfcaa:0
+apps/website/tests/order-tutorial/Corrections.ts effecttsgo(prefer-effect-array) 084bde69d895aff8:0 1f72507511379f82:0 293d1120f41ef198:0 9521d15aaefb6d6d:0 a2cc9e9c1ebc1999:0 b54d72f07b87906c:0 b751ea1653e5d45e:0 ce92235e56588b4e:0 f57d87f64b6c3a39:0
+apps/website/tests/order-tutorial/Corrections.ts effecttsgo(prefer-effect-string) 102b3916b035b3e7:0 19d7b4502959ff95:0 1c29aa2db0060491:0 1d44e26c55121061:0 2c8664919e3bc1f6:0 2c92c21305855425:0 6c7483d3f8d5665d:0 925f6207ebbae25a:0 968e25d7d507eafa:0 be9867440f5296cf:0 c7dad596821cf7fc:0 cbb154133f40529a:0 d196c012ec1ff9ba:0 d8aaeca60c429cf5:0 f342fe90c6454e72:0 fe0808ad6aab2e6c:0 fe27810ba0fc323c:0
+apps/website/tests/order-tutorial/Corrections.ts effecttsgo(process-env) 0e31ed1a1503cad1:0 af6214cca15e8611:0
+apps/website/tests/order-tutorial/Corrections.ts eslint(no-ternary) 1abbc6e17bc5dbcd:0 5c7b43ad79fa46b2:0
+apps/website/tests/order-tutorial/PostgreSql.ts effect-jobs(no-await) 159ad1928c7d7ae4:0 dd8499759d062bf5:0
+apps/website/tests/order-tutorial/PostgreSql.ts effect-jobs(no-mutating-method) 783b5b6787e02ea5:0 c06af30007a4a9e9:0
+apps/website/tests/order-tutorial/PostgreSql.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/order-tutorial/PostgreSql.ts effect-jobs(no-run-effect) 2266698bd1da8c44:0 e897894867545714:0
+apps/website/tests/order-tutorial/PostgreSql.ts effect-jobs(no-try) f0143c9e487674e5:0
+apps/website/tests/origin/Preview.ts effect-jobs(no-await) bfab32e79c81bf01:0
+apps/website/tests/origin/Preview.ts effect-jobs(no-loop) 2fbacf3389078667:0
+apps/website/tests/origin/Preview.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/origin/Preview.ts effect-jobs(no-run-effect) 589985f19bdd2b7e:0
+apps/website/tests/origin/Preview.ts eslint(no-ternary) 35193139d16be2cb:0 895e2e4fbba36235:0
+apps/website/tests/site-modernization/Islands.browser.ts effect-jobs(no-await) 000dc231f9fa775b:0 00814196a85d4d81:0 06f5af90d07d685a:0 077ca7172c0b58b8:0 07c957bc10f8aac5:0 08f076266da3910b:0 09da015c3bbf6976:0 0abc8aadeb56a00e:0 11e5db5e5ab201c4:0 18b0bdaa9641f549:0 1c2dcd0c22ad0e09:0 1e53635c9dd47284:0 1e99ea07fe59c26a:0 1f9f94f4bdf671c0:0 2058015325272009:0 20c8e2edf61521f9:0 212f8dd68db158c1:0 225c778bedda6988:0 2b57f17df70febad:0 3400d34216221843:0 3ceeccc17254e3ce:0 3e3a3b932abdbdf4:0 411e16dab0e545b2:0 411e16dab0e545b2:1 41e518ff817e004b:0 41e518ff817e004b:1 442211d2b514fd28:0 49320d118dd6d6b3:0 49320d118dd6d6b3:1 4a02e837d4589a2e:0 4a542991f4406cc4:0 4a542991f4406cc4:1 571161c87214a6cc:0 571161c87214a6cc:1 5b6bcae0bd8129bd:0 5d4624c341240d52:0 5eae8a20dbe2b543:0 6087eb48e50c72e6:0 62b97dd1486b18e5:0 6368a82625ba5866:0 66ad8e999892e3be:0 69c39594fbaddee8:0 6be359976c409a98:0 6c19e2e2100db76e:0 79c5595d724bb27b:0 7ee87d6876f8c801:0 818affd2e1964814:0 81ee0a7d6aa39836:0 81ee0a7d6aa39836:1 838b44a6eccf56dd:0 83bcdb3b0165c989:0 8d810bdd42e4781d:0 8dc34002574447e8:0 8e0d5f2cf57bf250:0 8eb2d9136410b431:0 9a7e6406eea1549b:0 9bf03eb08d763677:0 9fe5ff68db298e59:0 a12a63c4fdf82d63:0 a3571b5810cd37fd:0 a77caae23a1a94f7:0 b82ea8fa27d948a1:0 bddd120cadbce4b2:0 be0cefad4311c54c:0 be49f34fb3077bad:0 be49f34fb3077bad:1 cfc3501878448106:0 d94acab8f24053e9:0 d94acab8f24053e9:1 d94acab8f24053e9:2 d961c38bdab71fed:0 d961c38bdab71fed:1 ddc53915e00f8608:0 eb40aaab99c35741:0 edadd5de3ed11137:0 f05f13f7571dc571:0 f1bcc80b100955d7:0 f3ff056ce0390b58:0 f638de9110f64e9b:0 fa892c0feecbac4b:0 fad58d41cd6a6901:0 fbd292e5f4b855dd:0 fe8c9dcd75af7b58:0 ff36db53e85caf7a:0
+apps/website/tests/site-modernization/Islands.browser.ts effect-jobs(no-if) 2a0429664107b47e:0 3719f1410136133a:0 3719f1410136133a:1 3719f1410136133a:2 e3037485920fe49c:0 f7f4b43c86597a2c:0
+apps/website/tests/site-modernization/Islands.browser.ts effect-jobs(no-let) 32d5a842d1d967b0:0 32d5a842d1d967b0:1 3acde3884f523668:0 58ecdefed019e28f:0 dbf9d413f724ad2e:0
+apps/website/tests/site-modernization/Islands.browser.ts effect-jobs(no-loop) 6bf27e2a2f141924:0 7c852bf965936629:0 7c852bf965936629:1 7c852bf965936629:2 7c852bf965936629:3 8d127a4c299e8724:0 8d127a4c299e8724:1 ada266a19f54b1cc:0 d325353c5532b92a:0 db7d32119e3f90f6:0
+apps/website/tests/site-modernization/Islands.browser.ts effect-jobs(no-mutating-method) db80fc88f09caa1f:0 e5d445b9ae639a7a:0
+apps/website/tests/site-modernization/Islands.browser.ts effect-jobs(no-mutation) 2708a349d6eeee48:0 2708a349d6eeee48:1 34f03cbab936a565:0 4c1de8fdb953a545:0 77a55dedd87e7aca:0
+apps/website/tests/site-modernization/Islands.browser.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/site-modernization/Islands.browser.ts effect-jobs(no-throw) 91c9d4599db1d9c5:0 95811224cadbab04:0
+apps/website/tests/site-modernization/Islands.browser.ts effect-jobs(no-try) 2c04a870291c6aac:0 f0143c9e487674e5:0
+apps/website/tests/site-modernization/Islands.browser.ts effecttsgo(async-function) 0fe28c753474cb90:0 a3740a231c43cea0:0
+apps/website/tests/site-modernization/Islands.browser.ts effecttsgo(global-console) a81fec631361ce4d:0
+apps/website/tests/site-modernization/Islands.browser.ts effecttsgo(global-json) e27d950c6f12a672:0
+apps/website/tests/site-modernization/Islands.browser.ts effecttsgo(new-promise) 5190df113934f1bf:0 dbc65048eab85155:0
+apps/website/tests/site-modernization/Islands.browser.ts effecttsgo(prefer-effect-array) 81c3aba23ced5a33:0 8275799d1b584c5b:0 8275799d1b584c5b:1 f8e4ff2655232fd3:0
+apps/website/tests/site-modernization/Islands.browser.ts effecttsgo(prefer-effect-record) 1ac044457937584e:0 c8a63d5e704b7de8:0
+apps/website/tests/site-modernization/Islands.browser.ts eslint(no-restricted-globals) 060ecae37b1b2df7:0 6febe6a9aebc72d8:0
+apps/website/tests/site-modernization/Islands.browser.ts eslint(no-ternary) 0736d238429c31f2:0 18bf37514f72ef46:0 3076ebf82cdd8e81:0 6187bdc88e7ef5a9:0 61b7e41d00a64ffb:0 61dabab25cb18602:0 9fc639952bf96237:0
+apps/website/tests/site/ApiDesign.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/site/ApiDesign.ts effecttsgo(prefer-effect-array) 74fcb916bf09336e:0
+apps/website/tests/site/ApiDesign.ts effecttsgo(prefer-effect-string) c50de70ab1e3d70d:0
+apps/website/tests/site/Browser.ts effect-jobs(no-await) 0106a4d182b40d8f:0 02973dcde1b584f8:0 02973dcde1b584f8:1 043a9e82f114e73f:0 067a891bb9902430:0 06ba7d480e54130e:0 0860f57d778eb2a1:0 08614f698be8481c:0 086645f7067b61f7:0 0a7f93734ef990ad:0 0b447d7b265d1c90:0 0b5156d59f05c6ab:0 10cf3a5d6a067201:0 11a7e356ceffbd88:0 134da6245c3fcad0:0 14938140a876f442:0 1ab3c3c2cb7c5ae4:0 1ff4d2440b21ff86:0 22f4cb1b8722d5f3:0 25316c3623351da8:0 269dd66d530a8499:0 2702bfa55101483b:0 276af6ea90ee0794:0 280591aa1c68dfe7:0 2da39cfe54e25a4a:0 2eeacb74306e83c4:0 302a712a7d203dfa:0 3030dedcb051b71e:0 317caa9a10152ed3:0 317caa9a10152ed3:1 322a7abaed21ff0f:0 329b8483f08c7899:0 3400d34216221843:0 358ba7ec9a5d7bd2:0 370c812cc217f638:0 370c812cc217f638:1 3919516e778cf68d:0 39e1a770b92b9c52:0 3abdd4ed71bacea2:0 3b0c0a8c339952d6:0 3d3fb9e844271d90:0 3ef8f355485fd6d8:0 42b33bd9c17cf6f8:0 430f328ab8c69ab1:0 430f328ab8c69ab1:1 430f328ab8c69ab1:2 430f328ab8c69ab1:3 430f328ab8c69ab1:4 463cb4998c918a6c:0 48d68f18c87cc8c7:0 4b34c86e9cf63ecc:0 4d0f691bcd07ec4a:0 4dc6d4c036acb61e:0 5192125dc8953866:0 5192125dc8953866:1 5192125dc8953866:2 520383ab02f4b5d3:0 52fd631570b0275d:0 541df19789058bc7:0 57ae85d0515ceff0:0 587de5e04ef73dce:0 5c380c97df70da54:0 5cd13a28276d0f59:0 5d2257f2e9f806fb:0 5d49ab8faa33e210:0 5da20a9c3f6bebf3:0 5ee60fd961efd73a:0 604c30f9b0e79594:0 608270e720f3881c:0 608270e720f3881c:1 610013d290fe926f:0 610013d290fe926f:1 63c99c90a6125106:0 65c5b24f82d8eca9:0 69868c36235f538b:0 69cf1be59c99678f:0 69cf1be59c99678f:1 69e681a6ec604dc5:0 6a1d2543ca71ce29:0 6a92f9ea2505f9ba:0 6a92f9ea2505f9ba:1 6f51db5e69dea78c:0 70748f370f028489:0 70fe530781ac5c50:0 7325997348c28707:0 737620080630fbc3:0 743d4349c0464d6d:0 74a18b555e10060c:0 78bd7d3f52c12bf4:0 78dfce44d75200b0:0 7a98b1be3ec16a61:0 7b261688e29bf22d:0 7b38b53a52dd31d9:0 81b7fbcd2f179148:0 84929c054b56be22:0 8bdc93b3bb249b82:0 8fc3076965173083:0 8fc3076965173083:1 8fc3076965173083:2 90027872e783c452:0 91abf6a6d5674310:0 9371d348f4d0bd56:0 96183bfe6cc64529:0 96dc59728c29653c:0 97402aa4d40c97ff:0 98bad26c66cb1099:0 99812fb25367e910:0 9dd9c68df66aec72:0 9ec675cca0895e60:0 a1c76c0b2a654ade:0 a472b8842a2a1635:0 a472b8842a2a1635:1 a4fb940e201d1d4f:0 a70acaa0c02aca1d:0 a9582d3c0d5d733d:0 a9f063926c9ff95b:0 abfd0730f436d1c7:0 ac78e8d3f885f10a:0 ad29b054ac49964b:0 b0120bacffe005e8:0 b328039cbe8da786:0 b4c7d73174e70e93:0 b5e782294dd24904:0 b87c5659f52043ef:0 ba1e1be2e45a0261:0 bbfb9e65f02528ec:0 bd8211a914fd2813:0 bdd69ce055a1966f:0 be4b69f755beec0f:0 c0c72046170606b5:0 c40b54abf370c5d5:0 c42199ab9212cb3b:0 c46fcc788cc1ac48:0 c933ca53961de7f5:0 cb8799fb14521366:0 cf60ef6a76e79cb8:0 d05f91a30a585338:0 d18ebb82a521d0b7:0 d22d626466d42950:0 d24519e1658f73ef:0 d9024c23f6eccb00:0 df306c79233407bb:0 e080cfb58077c0c5:0 e081a41e1c3cb78f:0 e2d6de9c43de8c58:0 e30c559c6cb268e0:0 e35a66d2ba90d0e8:0 e35a66d2ba90d0e8:1 e3722053fdc158f1:0 e3ed6a9bcc81afcc:0 e41c1c7d5625f546:0 e52367b15d9c92fd:0 e65cf98d5281cf98:0 e90185aca5835c3f:0 ea7f02c0a6bf8c1c:0 eb8b5ea08ce95378:0 eba2fec721662c4f:0 f071575c7756f717:0 f098b2af89762955:0 f1a1bacc9e967ffb:0 f24cac93046d9255:0 f50a02000872c656:0 f5428f1fe454e5bb:0 f5be1358630cf0d1:0 f5fbca3b8dc7a8a6:0 fb777e3b826de286:0 fc9b2e595dac2d0d:0 fc9b2e595dac2d0d:1 fdd49d2a851195a5:0 ff5ba05d6ce66143:0
+apps/website/tests/site/Browser.ts effect-jobs(no-if) 118860038222921f:0 1ade88d69c599062:0 1f3e9af5659520b3:0 288f53723e382745:0 31262344e878dc94:0 32a5ea082d52a3b9:0 3464431db69e3e63:0 379a346b49152495:0 528213267255dc1c:0 5a20632945697f42:0 5e2c1b8cb3c593cd:0 6146cf8d22877224:0 6f52d045bafd060b:0 6fe9cf645f6e738e:0 7fff0e961b390324:0 b0a62b69c92c37a4:0 d13744b326b32314:0 d13744b326b32314:1 e1775d0661c110b9:0 ea1d8826b5ffa629:0 eb958551da4381db:0 f2055d227076df3c:0 fad8da41f49456cd:0 fc1ca7353e75d861:0
+apps/website/tests/site/Browser.ts effect-jobs(no-let) 26b20ec889d3cb16:0 29c873964c2557b8:0 3309dd2d6e692764:0 bbdd2e3d686b6b9d:0 c431b16b1482121a:0 c431b16b1482121a:1 c431b16b1482121a:2 c431b16b1482121a:3 c431b16b1482121a:4 f82c2eefe6f7a9ce:0
+apps/website/tests/site/Browser.ts effect-jobs(no-loop) 02a9fdb7caac446e:0 0fd4667f93c8cf97:0 170f24ee207afcd9:0 1c22432a6ecef138:0 4de3e96fe4de54d9:0 4de3e96fe4de54d9:1 4de3e96fe4de54d9:2 4de3e96fe4de54d9:3 4de3e96fe4de54d9:4 64bafdcd2081db6e:0 909f3f651fba3c1b:0 909f3f651fba3c1b:1 a206279b34fcebd5:0 ada2978c7f0d91ab:0 de606e1b7b611a11:0 dfca4f084de48104:0 e5817cd44ce6bed9:0 ed60e0b51d5e7813:0 fffd08693f3f3f72:0
+apps/website/tests/site/Browser.ts effect-jobs(no-mutating-method) 260faca4b8b07b57:0 501cb20275cb8b89:0 501cb20275cb8b89:1 501cb20275cb8b89:2 51528c6ff1007fed:0 6fb272683717a7fb:0 da61f220918b987d:0
+apps/website/tests/site/Browser.ts effect-jobs(no-mutation) 392945b6c8e35c06:0 3ba1000d98c16a8e:0 49329da99b22057e:0 518e0956510d331d:0 8441c6504add55f2:0 bd3e05952794f859:0 c886155c53e21a62:0 c886155c53e21a62:1 c886155c53e21a62:2 c886155c53e21a62:3 c886155c53e21a62:4 cb7533c8f8ae9e1b:0 cdad10ec3b9066c1:0 d18e0dbcc1a112d6:0 d885fdd2c739323b:0 f52470333fb528dd:0
+apps/website/tests/site/Browser.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/site/Browser.ts effect-jobs(no-throw) 1fc521eca1398245:0 21c529cf117742fc:0 8074efbddfa4f6d6:0
+apps/website/tests/site/Browser.ts effect-jobs(no-try) 2c04a870291c6aac:0 f0143c9e487674e5:0
+apps/website/tests/site/Browser.ts effect-jobs(prefer-collection) cd5dface7d4e74ff:0
+apps/website/tests/site/Browser.ts effecttsgo(async-function) 28186d33e265f94a:0 937c6a450cb51240:0
+apps/website/tests/site/Browser.ts effecttsgo(global-console) 81b14eeba813d05d:0
+apps/website/tests/site/Browser.ts effecttsgo(global-json) 201308578d96ed38:0 5e8a2ed95ce474d0:0 e27d950c6f12a672:0 e27d950c6f12a672:1
+apps/website/tests/site/Browser.ts effecttsgo(new-promise) 4e7e4f5b86537167:0 b6c9693d88ff5473:0
+apps/website/tests/site/Browser.ts effecttsgo(prefer-effect-array) 06a1f675d3e5d9d3:0 0e9175eecde5d7ef:0 13eff150591631c9:0 15c9cde1e0828ffd:0 3ae0707322714f6a:0 6cf89eded3faf69a:0 71ffe9595369b66d:0 784973b8af18148f:0 7a254118ea351d51:0 7c7502552d558924:0 81dfee50ac4bb26d:0 88e275344f870363:0 8964b6af444ca826:0 925b20e79338004a:0 97cc9f250da83db4:0 9ec9fdd6e7e88464:0 a785bca7a9771c6b:0 adea68c9045a0f74:0 b3a6da9c0dc23f70:0 cbcf3c4fab693531:0 cfe8f50eece8144a:0 d3709f19d122865d:0 d38777a67b1777e4:0 d4899c9c2f2c2d84:0 d5b9d7fabc35c547:0 db67eabca046c2fb:0 fa6767280d08a40b:0
+apps/website/tests/site/Browser.ts effecttsgo(prefer-effect-string) 01780c08774cca38:0 099dfb65418c99a8:0 243bb15fc2c8601d:0 448bef21ce795009:0 44ac095fa56d5295:0 62177e39a97cf297:0 81af255538d5ee74:0 839ddf99f27c1407:0 92da17670f82a919:0 a1841a998c64d968:0 a24df7664980d834:0 a88919f2109c2e3b:0 d8cf5f3ff63f482a:0 e0e7ce952ac7bf65:0 f96e72d24c77e18d:0
+apps/website/tests/site/Browser.ts effecttsgo(process-env) 135b77549110526c:0 87c9b41e8a59a839:0 8a101b18434f0d19:0
+apps/website/tests/site/Browser.ts eslint(no-restricted-globals) 2ef2931763312548:0 a30f1f32d5c2f16c:0
+apps/website/tests/site/Browser.ts eslint(no-ternary) 1f21c5ead187ac03:0 2f1e32dff480a381:0 455d3b4bffbf5c28:0 6415fc19f8aa1bd5:0 cba6dbd343090528:0 ce0634809b3df548:0
+apps/website/tests/site/Favicon.browser.ts effect-jobs(no-await) 0179ef76462cd266:0 075eeafa5aa0f712:0 091d1a62bcf3c42e:0 102f8718c9443c63:0 17860a54a573d4c6:0 1a486188aeddab05:0 3400d34216221843:0 3d4b338e9a61f959:0 41c3a15baa13d0d1:0 53041d927cef233a:0 5cd13a28276d0f59:0 63c99c90a6125106:0 65c5b24f82d8eca9:0 872b7f9e64e6aeeb:0 91abf6a6d5674310:0 c2d08a542d75fc97:0 c8fba285ff2131a3:0 cf53ac46d7a72a85:0 e520cb4dfcfbbdbf:0 e8cf22822a83113c:0
+apps/website/tests/site/Favicon.browser.ts effect-jobs(no-if) 0ec5b991537d9704:0 1246996dd7aaeacc:0 5300335b05335918:0 93ef0953425b3bc9:0 f30ec1811b87f5ca:0
+apps/website/tests/site/Favicon.browser.ts effect-jobs(no-let) 07c2814684bf94fc:0 708fdc6c902859d1:0 9f93b2ea05a76910:0 dbf9d413f724ad2e:0
+apps/website/tests/site/Favicon.browser.ts effect-jobs(no-loop) 29be7f2ab60906ad:0 64ef8523b2118f6f:0 8f9d12ed37deb14a:0 bcb101aec30a8d81:0
+apps/website/tests/site/Favicon.browser.ts effect-jobs(no-mutating-method) 107c464021a5df76:0 a5ca50aeece483d8:0 c244f737567dd2bb:0
+apps/website/tests/site/Favicon.browser.ts effect-jobs(no-mutation) 0260b773542b119a:0 1789f7a091672054:0 28e53125aa55b768:0 363f6172704a5024:0 3aaf07db5fa558cd:0 3e9e8e777a661bec:0 6a1b27183be436c3:0 b0a297d7bfdde34f:0 b12afbc13854b080:0 b4f22da176bcd049:0 cd4ca8c5dbee00e0:0 d18e0dbcc1a112d6:0 ebf1c4fe7bb538cb:0
+apps/website/tests/site/Favicon.browser.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/site/Favicon.browser.ts effect-jobs(no-throw) 9a60c59b4d92cfac:0 bdb113c00bfbb0d3:0
+apps/website/tests/site/Favicon.browser.ts effect-jobs(no-try) 2c04a870291c6aac:0 f0143c9e487674e5:0
+apps/website/tests/site/Favicon.browser.ts effecttsgo(async-function) 44888f62d6031bf4:0
+apps/website/tests/site/Favicon.browser.ts effecttsgo(global-console) 8a91ae964038de5a:0
+apps/website/tests/site/Favicon.browser.ts effecttsgo(global-json) d287a98120fa8d19:0 dff5beb58dee36aa:0
+apps/website/tests/site/Favicon.browser.ts effecttsgo(prefer-effect-record) d9ad7a6a692e098c:0
+apps/website/tests/site/JobVisuals.ts effect-jobs(no-await) 02c37a6af218ff87:0 0576871ebcf56442:0 06ba7d480e54130e:0 087b6ef7249a9fb2:0 0e7b0d2e6c030145:0 17f250294febe04e:0 17f250294febe04e:1 17f250294febe04e:2 17f250294febe04e:3 18c6d96f2d97e02d:0 1eac28fb6b155841:0 20c8e2edf61521f9:0 227527ec525d6b77:0 238942672e271ee2:0 24104176926f1d4e:0 2994847df82cdedb:0 2b3f271357b32999:0 2b3f271357b32999:1 2b3f271357b32999:2 2d913fae684b1b11:0 2e781a46eea0ef98:0 2fefdef03cfa4fd0:0 3556a960b0c0c412:0 3bad5f8d5e0e445e:0 437ffc2876b22d08:0 4806a54391d6ffab:0 4ed3fdb275fffa7a:0 4f1dc5bd69da2b85:0 4f1dc5bd69da2b85:1 50926247ade01dc4:0 515b25bc96a011f9:0 52093e519b4a7366:0 531e098be611fc82:0 566b3b6f7390eae2:0 566b3b6f7390eae2:1 59767baae6779f4b:0 5e1ee729ced76417:0 615355336e2675bd:0 61ee6b3c5eac45c8:0 6e7c4c22aaf98fb4:0 729d3ad11ae7080d:0 76f7ca516e34391a:0 79528c70afd64727:0 79528c70afd64727:1 7a3132fd4c2a0825:0 7b3114406c1f44d7:0 7c5cb91edc966635:0 7c5cb91edc966635:1 7de9411c03cf5c86:0 7e3acae73d80ce4e:0 7ee330586ee7c31e:0 7ee330586ee7c31e:1 7ee330586ee7c31e:2 7ee330586ee7c31e:3 7ee330586ee7c31e:4 7ee330586ee7c31e:5 8a510d8547b2ca5e:0 8a9b5ccb0e8a9627:0 8cb06658f3b25455:0 8e772f44fb4973de:0 8f9ee9e59196cb66:0 8fc3076965173083:0 90dd2bd037f26589:0 91a2bcc4b40aa975:0 91a625bb4a2e82af:0 9344dd189c383b61:0 93ee8cddfbf40462:0 941c84f3fa6dfde3:0 94fe5658475b1201:0 970dbf8e7c9d7c76:0 98de7a940dac4531:0 9ab5b98cc3ef4e2f:0 9b771901f2c85c4f:0 a2dee52440d89112:0 a3b8d62cf78235f1:0 a55883877eceadc0:0 a5a56ce24513d480:0 a5a56ce24513d480:1 acdfe23e654060d5:0 ad5c025baacb7c35:0 b19881730dfe1959:0 b33ee330005c19dc:0 b701d9a9611b8174:0 b988b7aa5308c41f:0 b9abd898f888f95f:0 bc04c5f8400746f0:0 bc2f625f0b78e521:0 bc2f625f0b78e521:1 bcfdd69b6a1d11d3:0 bd23632a2eb382bb:0 c36ac62b74e57b14:0 cd050f120b9c0f7c:0 cf241d6fbc9b2795:0 d0c4662dbca816bc:0 d24519e1658f73ef:0 d2f58a2193eb931e:0 d36b6f596923017b:0 d3e84ea7e667111a:0 d76b47d00d2d87e6:0 d7957aa286190134:0 dbd00fa20e34f261:0 dbd00fa20e34f261:1 e0a0b52377d365d1:0 e3d2fb1e5215b40b:0 e5643a51953c0140:0 e70e65003272137e:0 e87dc7af8c4eabc2:0 eab2003ef935177f:0 ebf0f884842702b6:0 ebf0f884842702b6:1 ebf0f884842702b6:2 ebf0f884842702b6:3 ec4c47620f439e32:0 ec812ebff4f2fe7b:0 eca029f867780d58:0 f0546223e55dac51:0 f186b9a839b19b4c:0 f4e77060b49a92c6:0 f4f1283d30612f26:0 f82960f457ca2a9d:0 f9f189d03cdf0a88:0 fa58042bf6269526:0
+apps/website/tests/site/JobVisuals.ts effect-jobs(no-if) 0aa4f3560597b943:0 104bafff6d55d218:0 6975dd8bc37e8406:0 adb7c0e343eaadff:0
+apps/website/tests/site/JobVisuals.ts effect-jobs(no-let) 9713fbf50ae61d95:0 bbdd2e3d686b6b9d:0
+apps/website/tests/site/JobVisuals.ts effect-jobs(no-loop) 199f421f9962241a:0 8ee6a113b4c7db1e:0 c68a624256cfbf4d:0 d00364134c5d0934:0 ed60e0b51d5e7813:0
+apps/website/tests/site/JobVisuals.ts effect-jobs(no-mutating-method) 2db474d472206095:0 6bd43ef54b023347:0 840144a90e36d1fa:0 92177c9797d1ad08:0 a1ec6674a0f32529:0 dd7e36a68911f655:0
+apps/website/tests/site/JobVisuals.ts effect-jobs(no-mutation) 42cb6194b63944fe:0 f52470333fb528dd:0
+apps/website/tests/site/JobVisuals.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/site/JobVisuals.ts effect-jobs(no-throw) 4476e1904f32254b:0 bd74d089e6ba4e65:0
+apps/website/tests/site/JobVisuals.ts effect-jobs(no-try) f0143c9e487674e5:0
+apps/website/tests/site/JobVisuals.ts effecttsgo(async-function) c837fbde73ef3548:0
+apps/website/tests/site/JobVisuals.ts effecttsgo(global-console) a81fec631361ce4d:0
+apps/website/tests/site/JobVisuals.ts effecttsgo(global-json) 3ed74b5245cbfcaa:0
+apps/website/tests/site/JobVisuals.ts effecttsgo(prefer-effect-array) 98cfde6ae89062e5:0 a26edd724ab5cbf7:0 b60e067acfd5b46f:0 e3a50d93e2597161:0 fffdca626b4579b6:0
+apps/website/tests/site/JobVisuals.ts effecttsgo(prefer-effect-string) 6a83d9dd220c2558:0 aaf67cf1613b49c9:0 c3a68da8aa61ec91:0
+apps/website/tests/site/JobVisuals.ts effecttsgo(process-env) 0e31ed1a1503cad1:0 2fb575724537e8b5:0
+apps/website/tests/site/Routes.ts effect-jobs(no-await) 355922a45b610c2b:0 fc28fbbffa188b72:0
+apps/website/tests/site/Routes.ts effect-jobs(no-loop) 183160177aab5edc:0 7b80438bce3564be:0
+apps/website/tests/site/Routes.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/site/Routes.ts effecttsgo(prefer-effect-string) cd474b58b09008ed:0
+apps/website/tests/ui/Browser.ts effect-jobs(no-await) 0095e09afabbfb1f:0 0bcd27434a89e08a:0 196619878ca8e0c8:0 20c8082e9f5c7cff:0 2e8ec2fadafdeb17:0 35b72c592c83d735:0 460a30b6339fbeb3:0 4c97b2ed3e15cde9:0 5477b584712e4367:0 5faa59462ce78654:0 6b6b2fac36c82bfd:0 7b67d9996deb877f:0 7d7717e09f363f28:0 838961821bf7a425:0 8e69553e9849fa44:0 9af0c270dc9006a6:0 9f9cf54c13f5a969:0 b593c2701445c373:0 b99178a98e6bbeaf:0 c4191e9a74dd58fb:0 c82f56d606a83f1b:0 e2389137824c45c8:0 e2389137824c45c8:1 e8c79b00e47211ee:0 f63c7f4f97c1ba0d:0 f63c7f4f97c1ba0d:1 f9d1dda5209282f3:0 fb2831f0921b71ed:0
+apps/website/tests/ui/Browser.ts effecttsgo(async-function) d4daa7d7e2ee38ba:0
+apps/website/tests/ui/DateTime.browser.ts effect-jobs(no-await) 05443f38720700e8:0 06a37a38f4620f15:0 07c50a125d558d85:0 086645f7067b61f7:0 0a1a26a830c0442c:0 0a2e54fd6b0de307:0 1485daaa194ddca1:0 14949670e96e95e1:0 1e53635c9dd47284:0 25d3da49c35b0474:0 269582782f2ee61b:0 2a184954acad1bb3:0 3076ff19cf83a208:0 34b701345bb23402:0 379d3030a584f32c:0 379d3030a584f32c:1 38070cab3731e35d:0 3a4918b04e848b25:0 3e35e6a610c46c3f:0 3e3a3b932abdbdf4:0 3f2e18ab072ce08d:0 41acb792832325fa:0 460cd36daa33d56b:0 54ddbff0609985a2:0 616de69d437858c5:0 616de69d437858c5:1 66c6a0060300c278:0 6b5da51f1e98f9c0:0 6f04bcd2f475e60d:0 6fde7638d4be9ebf:0 6fde7638d4be9ebf:1 718b4ef118e7b761:0 721399db05862978:0 724ebbf98ed799f1:0 75b074730b59d7e7:0 75b074730b59d7e7:1 75b074730b59d7e7:2 7ddfa1b77a657477:0 7f130d925a0281b6:0 8221df7fa56eeb21:0 8e9ff90a924fb8c1:0 9aaccbd1ac387cd1:0 9e8baedeaa906019:0 a5194fe9d0f2973c:0 aa5d2bc3b2d72370:0 adc0a5b51ef99da3:0 ae3e465eaa5be7ac:0 ae9c9fb712ac0bdc:0 b128b69303eb0567:0 b1acb3c7c3a11995:0 b53d4105b5597f3c:0 be4e52903a3ba887:0 be4e52903a3ba887:1 be4e52903a3ba887:2 be4e52903a3ba887:3 c0c38ab0d5fd75a5:0 c808c51689159134:0 c82f56d606a83f1b:0 c82f56d606a83f1b:1 ccc25d6395ef044b:0 cd6a9f801060b9ae:0 db7f7f83800ea2be:0 e34c5726a88b962e:0 e387d90992735f29:0 ebab3bea336dde8c:0 f10890ac21ad2171:0 f8fd51aa7a58b35e:0 fdc800c07db231b8:0
+apps/website/tests/ui/DateTime.browser.ts effect-jobs(no-if) 3c687f9a320343be:0 bacc85c33ba99389:0 f5c50698fec56a60:0 f7d5d46f08842857:0
+apps/website/tests/ui/DateTime.browser.ts effect-jobs(no-let) 9a6454fcda4ade12:0
+apps/website/tests/ui/DateTime.browser.ts effect-jobs(no-mutating-method) 0f25e3c8d17cf6ea:0 4e0d48d6fbdcd9de:0 6a8026bbcf3a15e7:0 6ae9f32beaca843d:0 e5d445b9ae639a7a:0
+apps/website/tests/ui/DateTime.browser.ts effect-jobs(no-mutation) 02b1d269353b2b20:0 c2953d240bd9382f:0 c789b8f5ae7fb226:0
+apps/website/tests/ui/DateTime.browser.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/ui/DateTime.browser.ts effect-jobs(no-throw) 98c8b0f8b49ba5c8:0
+apps/website/tests/ui/DateTime.browser.ts effect-jobs(no-try) f0143c9e487674e5:0
+apps/website/tests/ui/DateTime.browser.ts effecttsgo(global-console) 3fd0a1bf4f192743:0
+apps/website/tests/ui/DateTime.browser.ts effecttsgo(global-json) aa94cd54b28d5d7b:0 e27d950c6f12a672:0
+apps/website/tests/ui/DateTime.browser.ts effecttsgo(new-promise) 9d90ab57086243bd:0 f59d3e4a4fe1aeb7:0
+apps/website/tests/ui/DateTime.browser.ts effecttsgo(prefer-effect-string) 2759711b5ba7c317:0 d578e17a260d45e7:0
+apps/website/tests/ui/DateTime.browser.ts effecttsgo(process-env) 29908f58c8b19a64:0 ac4b72a86e740829:0
+apps/website/tests/ui/DateTime.browser.ts eslint(no-restricted-globals) 056929ef2cdfdacc:0 82177ee641dc4df3:0
+apps/website/tests/ui/DateTime.browser.ts eslint(no-ternary) 17ea7193392e176d:0 a7d8fe48082dacf0:0 ac4b72a86e740829:0 ca17dfbfcb8719dc:0
+apps/website/tests/ui/DateTime.render.tsx effect-jobs(no-if) 951bae395fa06312:0
+apps/website/tests/ui/DateTime.render.tsx effect-jobs(no-throw) ecb9269d34792f30:0
+apps/website/tests/ui/Preview.ts effect-jobs(no-await) 29fb72182e914477:0 32f826570be05acb:0 617215d8636e6e65:0 8f49dc90d2523a92:0 d7e213182465f6e2:0 da5c7eeda583fe28:0
+apps/website/tests/ui/Preview.ts effect-jobs(no-if) 458494b2fdaa1071:0
+apps/website/tests/ui/Preview.ts effect-jobs(no-let) 31e7539a98f4b98f:0
+apps/website/tests/ui/Preview.ts effect-jobs(no-loop) 32f826570be05acb:0
+apps/website/tests/ui/Preview.ts effect-jobs(no-mutating-method) 80bac619e1e9d8ae:0
+apps/website/tests/ui/Preview.ts effect-jobs(no-mutation) 1ae675e200947630:0
+apps/website/tests/ui/Preview.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/ui/Preview.ts effect-jobs(no-try) 2c04a870291c6aac:0 f12a8d46c72ff3b5:0
+apps/website/tests/ui/Preview.ts effecttsgo(async-function) 8e9e1bed919ddb91:0
+apps/website/tests/ui/Preview.ts effecttsgo(global-timers) 7ed9cf833136f55d:0
+apps/website/tests/ui/Preview.ts effecttsgo(prefer-effect-string) b0651e21fe2cfa16:0
+apps/website/tests/ui/Preview.ts effecttsgo(process-env) 372fd9a133b9995d:0 c033635ccd4daa23:0
+apps/website/tests/ui/Preview.ts typescript(no-restricted-types) e33a55dc2787a9b5:0
+apps/website/tests/ui/Primitives.render.tsx effect-jobs(no-if) 365f525dffa9a82a:0 7db11c6c4f739878:0
+apps/website/tests/ui/Primitives.render.tsx effect-jobs(no-throw) 86e9c4a5db6a9780:0
+apps/website/tests/ui/Primitives.render.tsx eslint(no-ternary) 05ebcfb3fa859efd:0 c05b26cca208fa2c:0 c0d424a256a549a3:0
+apps/website/tests/ui/Primitives.ts effect-jobs(no-await) 0018a76f7870e197:0 005cdd71551110e6:0 0700bde8c6cd7a7c:0 07c50a125d558d85:0 07f45b38b4505f77:0 0866fb65eb97ddc3:0 091ba6bb62a6409b:0 091ba6bb62a6409b:1 0c37c41d8eda1705:0 0c5b18451731117e:0 0c5b18451731117e:1 1323a8aef2ed6dfe:0 1d948efe1f2234b0:0 1e53635c9dd47284:0 20ad2aac85643c99:0 2195e0ad4fb23776:0 233f462f0b83d271:0 23cc77141a7fc7ed:0 23cc77141a7fc7ed:1 23cc77141a7fc7ed:2 2577f88d305f696d:0 2b3ac6307563ae5b:0 3076ff19cf83a208:0 30a04cfc23fcbf22:0 36cfdcaad07c9054:0 36cfdcaad07c9054:1 379d3030a584f32c:0 379d3030a584f32c:1 39534066751f2a07:0 39534066751f2a07:1 3d4b9c0f0a70e00a:0 3d66a26d150fb7e4:0 3e35e6a610c46c3f:0 3e3a3b932abdbdf4:0 3e3a3b932abdbdf4:1 3e3a3b932abdbdf4:2 3e3a3b932abdbdf4:3 3e3a3b932abdbdf4:4 3e3a3b932abdbdf4:5 3e3a3b932abdbdf4:6 46067a5d7a00c36d:0 460cd36daa33d56b:0 4d2893fdbead3d50:0 4ddee2f6c45c75ac:0 4e50e76e0b51305a:0 4e50e76e0b51305a:1 4ed02fee6409c68a:0 5266cc1f82d1e23f:0 54ba27c5dd978ac6:0 576d8a7d35b8b808:0 59ae1dbfe60ad8ee:0 5a491338c12a0616:0 5cbe6f44a9021197:0 5cbf28a856c54e3a:0 5db43d395c99e80c:0 60b4073e01990c67:0 616de69d437858c5:0 673c1ba419a5632e:0 6a278d7546d54bb2:0 6f04bcd2f475e60d:0 6f517a3368b9d3a6:0 76758cdd34cb2f5f:0 77f836342a4b53e6:0 780b7b11f118498d:0 780b7b11f118498d:1 7c6de3083bbd2658:0 7d881f94537e9233:0 819b7631a50437e2:0 84744d1fef51c204:0 8590e8474aa9b9a8:0 88f40b066cb7dd28:0 8cc7f9ffbd1d284f:0 8cc7f9ffbd1d284f:1 8e3b188fb511393d:0 93a8108cb543d4a4:0 9bc3360aebca62eb:0 9bc3360aebca62eb:1 9bc3360aebca62eb:2 9d0343e12dfae700:0 9d55be4845460eba:0 9f4f61862e5cc809:0 a0343eb9a43c2eb7:0 a0343eb9a43c2eb7:1 ae23075c7e2d0d4f:0 af6613b3d5762ca1:0 b1acb3c7c3a11995:0 b1acb3c7c3a11995:1 b1acb3c7c3a11995:2 b3a8af7b8547f9dd:0 b8c0b11e54c92b38:0 b8da8585a57697af:0 b9167083d14b125b:0 bf97237bda461c39:0 c064e3d36ab31730:0 c0c38ab0d5fd75a5:0 c70d66c8b63ab425:0 c82f56d606a83f1b:0 cb6edd1594bde9a0:0 cc06025edfb9f026:0 cd6e0603d1cd64d7:0 cd6e0603d1cd64d7:1 cd7cc19daba7bdd1:0 d055e852ec8aec5d:0 d3980d1cdf3c895d:0 d531108b65bb5fe2:0 d5d9e6e88d88c54b:0 d9793dc2279acdb5:0 db7f7f83800ea2be:0 de32ea60d85b480d:0 e307eb5be6dd8d2e:0 e36cfc81cf7e39de:0 e5a0cf97f0b0a74b:0 e68be3ce2dcc89ca:0 e718a7a332579ca8:0 e835114ea41f4151:0 e89ae3754eefeba5:0 ee3e4232c49d0f15:0 f0d7b864f83ea875:0 f452a174c116d83d:0
+apps/website/tests/ui/Primitives.ts effect-jobs(no-if) bacc85c33ba99389:0 f5c50698fec56a60:0 f99cd86b6d632046:0
+apps/website/tests/ui/Primitives.ts effect-jobs(no-let) 1b0388b7f93f2f8e:0 dbf9d413f724ad2e:0
+apps/website/tests/ui/Primitives.ts effect-jobs(no-loop) ffae94cbede7898f:0
+apps/website/tests/ui/Primitives.ts effect-jobs(no-mutating-method) 26173a7f8ec2b540:0 553921769332098e:0 55b5c0b09fda1c46:0 6a8026bbcf3a15e7:0 6a8026bbcf3a15e7:1 6a8026bbcf3a15e7:2 6a8026bbcf3a15e7:3 8bb8a52c3d6f5053:0 f14d9f37950bc091:0
+apps/website/tests/ui/Primitives.ts effect-jobs(no-mutation) 02b1d269353b2b20:0 876906d94171e3cd:0 9ac8a0fe87542d1b:0 c789b8f5ae7fb226:0
+apps/website/tests/ui/Primitives.ts effect-jobs(no-node-assert) 70bccf3bf30f6852:0
+apps/website/tests/ui/Primitives.ts effect-jobs(no-try) f0143c9e487674e5:0
+apps/website/tests/ui/Primitives.ts effecttsgo(async-function) 28253547104904af:0
+apps/website/tests/ui/Primitives.ts effecttsgo(global-console) 3662defba73400f9:0 c57ab2565a49af1a:0
+apps/website/tests/ui/Primitives.ts effecttsgo(global-json) 25d953f1fde19024:0 e27d950c6f12a672:0
+apps/website/tests/ui/Primitives.ts effecttsgo(new-promise) a7fcd3366472b619:0 f59d3e4a4fe1aeb7:0
+apps/website/tests/ui/Primitives.ts effecttsgo(prefer-effect-array) 054c596c27de353e:0
+apps/website/tests/ui/Primitives.ts effecttsgo(prefer-effect-string) 2759711b5ba7c317:0 d578e17a260d45e7:0
+apps/website/tests/ui/Primitives.ts effecttsgo(process-env) 29908f58c8b19a64:0 ac4b72a86e740829:0
+apps/website/tests/ui/Primitives.ts eslint(no-restricted-globals) 82177ee641dc4df3:0 bf13f513c32e09b8:0
+apps/website/tests/ui/Primitives.ts eslint(no-ternary) 17ea7193392e176d:0 22f7e34d4c17b68f:0 ac4b72a86e740829:0 ca17dfbfcb8719dc:0
+apps/website/tests/ui/Reconciliation.ts effect-jobs(no-await) 1547164cd292c7bc:0 2e8ec2fadafdeb17:0 460a30b6339fbeb3:0 5e4e876b81a03f8f:0 681e82f1a952364f:0 6b516d364fbfe66a:0 acb331b8d9be7811:0 ae800cb6bd293a30:0 be0f50505e5401f2:0 c26b3a579737997d:0 cf7a62a569cd6e32:0 df293f98930e0ad7:0 e0314ae868a060dc:0 e8c79b00e47211ee:0 fe1f990c9ae2d99e:0
+apps/website/tests/ui/Reconciliation.ts effect-jobs(no-let) 338c52a981024a61:0 b8f3ef9e75798106:0
+apps/website/tests/ui/Reconciliation.ts effect-jobs(no-mutation) 0ea1a3ebe80cc020:0 fef5cbf2d93854cb:0
+apps/website/tests/ui/Reconciliation.ts effecttsgo(async-function) 98d302861f858f32:0 d4daa7d7e2ee38ba:0
+packages/playground-contracts/src/Cookies.ts eslint(no-ternary) 64fa669a2212feca:0
+packages/playground-contracts/src/Dashboard.ts effect-jobs(no-domain-null) 4c43895f4321963c:0
+packages/playground-contracts/src/Dashboard.ts eslint(no-ternary) 4580578aef009064:0

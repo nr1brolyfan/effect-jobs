@@ -1,3 +1,4 @@
+import { Array } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { formatDateTime } from "../../../playground/src/ui/DateTimeFormat.js"
 
@@ -12,9 +13,9 @@ describe("timestamp presentation", () => {
   })
 
   it("does not crash a render on nonfinite or out-of-range timestamps", () => {
-    for (const value of [NaN, Infinity, -Infinity, 8.64e15 + 1]) {
+    Array.forEach([NaN, Infinity, -Infinity, 8.64e15 + 1], (value) => {
       expect(formatDateTime(value, options)).toBeUndefined()
-    }
+    })
   })
 
   it("shows local date/time and optional seconds while keeping exact millis and UTC", () => {

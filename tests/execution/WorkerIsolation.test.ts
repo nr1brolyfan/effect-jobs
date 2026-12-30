@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest"
-import { Deferred, Effect, Exit, Fiber, Layer, Schema, SchemaGetter } from "effect"
+import { Deferred, Effect, Exit, Fiber, Layer, Match, MutableRef, Schema, SchemaGetter } from "effect"
 import { TestClock } from "effect/testing"
 import { Job, Jobs } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
@@ -7,7 +7,15 @@ import * as TestJobs from "../../src/TestJobs.js"
 const fixture = (wait: Effect.Effect<void>, ready = Effect.void) => {
   const input = Schema.String.pipe(
     Schema.decodeTo(Schema.String, {
-      decode: SchemaGetter.transformEffect((value) => Effect.as(value === "slow" ? wait : ready, value)),
+      decode: SchemaGetter.transformEffect((value) =>
+        Effect.as(
+          Match.value(value).pipe(
+            Match.when("slow", () => wait),
+            Match.orElse(() => ready)
+          ),
+          value
+        )
+      ),
       encode: SchemaGetter.passthrough()
     })
   )
@@ -26,18 +34,18 @@ const fixture = (wait: Effect.Effect<void>, ready = Effect.void) => {
 }
 
 it.effect("keeps starting ready work across short drains while a future decoder is blocked", () => {
-  let active = 0
-  let opened = 0
+  const active = MutableRef.make(0)
+  const opened = MutableRef.make(0)
 
   const wait = Effect.acquireUseRelease(
     Effect.sync(() => {
-      opened++
-      active++
+      MutableRef.increment(opened)
+      MutableRef.increment(active)
     }),
     () => Effect.never,
     () =>
       Effect.sync(() => {
-        active--
+        MutableRef.decrement(active)
       })
   )
 
@@ -46,17 +54,21 @@ it.effect("keeps starting ready work across short drains while a future decoder 
   return Effect.gen(function* () {
     const future = yield* task.submit("slow", { delay: 1000 })
 
-    for (let i = 0; i < 2; i++) {
-      const ready = yield* task.submit("ready")
-      const drain = yield* Effect.forkChild(Jobs.drain({ budget: 60 }))
-      yield* TestClock.adjust(1)
-      expect((yield* ready.status)._tag).toBe("Succeeded")
-      yield* TestClock.adjust(59)
-      expect(yield* Fiber.join(drain)).toMatchObject({ started: 1, settled: 1 })
-      expect(opened).toBe(i + 1)
-      expect(active).toBe(0)
-      expect(yield* future.status).toMatchObject({ _tag: "Scheduled", failure: null, attempt: 0 })
-    }
+    yield* Effect.forEach(
+      [1, 2],
+      Effect.fnUntraced(function* (expectedOpened) {
+        const ready = yield* task.submit("ready")
+        const drain = yield* Effect.forkChild(Jobs.drain({ budget: 60 }))
+        yield* TestClock.adjust(1)
+        expect((yield* ready.status)._tag).toBe("Succeeded")
+        yield* TestClock.adjust(59)
+        expect(yield* Fiber.join(drain)).toMatchObject({ started: 1, settled: 1 })
+        expect(MutableRef.get(opened)).toBe(expectedOpened)
+        expect(MutableRef.get(active)).toBe(0)
+        expect(yield* future.status).toMatchObject({ _tag: "Scheduled", failure: null, attempt: 0 })
+      }),
+      { discard: true }
+    )
   }).pipe(Effect.provide(services))
 })
 
@@ -76,9 +88,13 @@ it.effect(
       expect(yield* Fiber.join(drain)).toMatchObject({ started: 1, settled: 1 })
       expect((yield* ready.status)._tag).toBe("Succeeded")
 
-      for (const handle of blocked) {
-        expect(yield* handle.status).toMatchObject({ _tag: "Scheduled", failure: null, attempt: 0 })
-      }
+      yield* Effect.forEach(
+        blocked,
+        Effect.fnUntraced(function* (handle) {
+          expect(yield* handle.status).toMatchObject({ _tag: "Scheduled", failure: null, attempt: 0 })
+        }),
+        { discard: true }
+      )
     }).pipe(Effect.provide(services))
   }
 )
@@ -116,11 +132,15 @@ it.effect("keeps processing new arrivals after a blocked decoder becomes due", (
     const worker = yield* Effect.forkChild(Jobs.run)
     yield* TestClock.adjust(110)
 
-    for (let i = 0; i < 2; i++) {
-      const ready = yield* task.submit("ready")
-      yield* TestClock.adjust(120)
-      expect((yield* ready.status)._tag).toBe("Succeeded")
-    }
+    yield* Effect.forEach(
+      [1, 2],
+      Effect.fnUntraced(function* () {
+        const ready = yield* task.submit("ready")
+        yield* TestClock.adjust(120)
+        expect((yield* ready.status)._tag).toBe("Succeeded")
+      }),
+      { discard: true }
+    )
 
     yield* Fiber.interrupt(worker)
     expect(Exit.hasInterrupts(yield* Fiber.await(worker))).toBe(true)
@@ -160,25 +180,29 @@ it.effect("still claims a completed decoder after spending the full routing scan
   return Effect.gen(function* () {
     yield* Effect.forEach(Array.from({ length: 100 }), () => task.submit("slow"), { discard: true })
 
-    for (let i = 0; i < 4; i++) {
-      const drain = yield* Effect.forkChild(Jobs.drain({ budget: 2000 }))
-      yield* TestClock.adjust(2000)
-      expect(yield* Fiber.join(drain)).toMatchObject({ started: 1, settled: 1 })
-    }
+    yield* Effect.forEach(
+      [1, 2, 3, 4],
+      Effect.fnUntraced(function* () {
+        const drain = yield* Effect.forkChild(Jobs.drain({ budget: 2000 }))
+        yield* TestClock.adjust(2000)
+        expect(yield* Fiber.join(drain)).toMatchObject({ started: 1, settled: 1 })
+      }),
+      { discard: true }
+    )
   }).pipe(Effect.provide(services))
 })
 
 it.effect("rotates saturated decoder slots and releases cancelled inputs on the next scan", () => {
-  let active = 0
+  const active = MutableRef.make(0)
 
   const blocked = Effect.acquireUseRelease(
     Effect.sync(() => {
-      active++
+      MutableRef.increment(active)
     }),
     () => Effect.never,
     () =>
       Effect.sync(() => {
-        active--
+        MutableRef.decrement(active)
       })
   )
 
@@ -196,7 +220,7 @@ it.effect("rotates saturated decoder slots and releases cancelled inputs on the 
     const another = yield* task.submit("another")
     yield* TestClock.adjust(110)
     expect((yield* another.status)._tag).toBe("Succeeded")
-    expect(active).toBe(0)
+    expect(MutableRef.get(active)).toBe(0)
     yield* Fiber.interrupt(worker)
     expect(Exit.hasInterrupts(yield* Fiber.await(worker))).toBe(true)
   }).pipe(Effect.provide(services))
@@ -220,6 +244,12 @@ it.effect("continues polling during slow future decoding and can still process t
   }).pipe(Effect.provide(services))
 })
 
+const workerFor = (mode: string) =>
+  Match.value(mode).pipe(
+    Match.when("run", () => Jobs.run),
+    Match.orElse(() => Jobs.drain({ budget: 1000 }))
+  )
+
 it.effect.each(["run", "drain"])("keeps a finite due decoder alive under contention in %s", (mode) => {
   const { task, services } = fixture(Effect.sleep(5000), Effect.sleep(210))
 
@@ -227,7 +257,7 @@ it.effect.each(["run", "drain"])("keeps a finite due decoder alive under content
     yield* task.submit("slow", { delay: 60_000 })
     const ready = yield* task.submit("ready", { deadline: 3000 })
     yield* task.submit("slow")
-    const work = mode === "run" ? Jobs.run : Jobs.drain({ budget: 1000 })
+    const work = workerFor(mode)
     const worker = yield* Effect.forkChild(work)
     yield* TestClock.adjust(1000)
     expect(yield* ready.status).toMatchObject({ _tag: "Succeeded", attempt: 1 })
@@ -243,20 +273,27 @@ it.effect.each(["run", "drain"])("rotates all due slots fairly across repeated s
     const ready = yield* task.submit("ready", { deadline: 3000 })
     yield* task.submit("slow")
     yield* task.submit("slow")
-    const work = mode === "run" ? Jobs.run : Jobs.drain({ budget: 1000 })
+    const work = workerFor(mode)
     const worker = yield* Effect.forkChild(work)
-    yield* TestClock.adjust(mode === "run" ? 2999 : 1000)
+
+    yield* TestClock.adjust(
+      Match.value(mode).pipe(
+        Match.when("run", () => 2999),
+        Match.orElse(() => 1000)
+      )
+    )
+
     expect(yield* ready.status).toMatchObject({ _tag: "Succeeded", attempt: 1 })
     yield* Fiber.interrupt(worker)
   }).pipe(Effect.provide(services))
 })
 
 it.effect.each([0, 60_000])("waits for the next poll after a decoder interrupts (delay %i)", (delay) => {
-  let attempts = 0
+  const attempts = MutableRef.make(0)
 
   const { task, services } = fixture(
     Effect.gen(function* () {
-      attempts++
+      MutableRef.increment(attempts)
       yield* Effect.sleep(1)
 
       return yield* Effect.interrupt
@@ -267,7 +304,7 @@ it.effect.each([0, 60_000])("waits for the next poll after a decoder interrupts 
     const blocked = yield* task.submit("slow", { delay })
     const worker = yield* Effect.forkChild(Jobs.run)
     yield* TestClock.adjust(50)
-    expect(attempts).toBe(1)
+    expect(MutableRef.get(attempts)).toBe(1)
     const ready = yield* task.submit("ready")
     yield* TestClock.adjust(60)
     expect((yield* ready.status)._tag).toBe("Succeeded")
@@ -299,21 +336,29 @@ it.effect.each(["cause", "fiber"])("isolates self-interruption by %s while a sib
     const entered = yield* Deferred.make<void>()
     const task = Job.make("Interrupt", { input: Schema.String })
 
-    const handler = task.handle(
-      Effect.fnUntraced(function* (input) {
-        if (input === "interrupt") {
-          if ((yield* Job.Current).attempt === 1) {
-            yield* Deferred.await(entered)
+    const handler = task.handle((input) =>
+      Match.value(input).pipe(
+        Match.when("interrupt", () =>
+          Effect.gen(function* () {
+            const { attempt } = yield* Job.Current
 
-            return yield* kind === "fiber" ? Effect.withFiber(Fiber.interrupt) : Effect.interrupt
-          }
+            return yield* Match.value(attempt).pipe(
+              Match.when(1, () =>
+                Effect.gen(function* () {
+                  yield* Deferred.await(entered)
 
-          return
-        }
-
-        yield* Deferred.succeed(entered, undefined)
-        yield* Effect.sleep(10)
-      })
+                  return yield* Match.value(kind).pipe(
+                    Match.when("fiber", () => Effect.withFiber(Fiber.interrupt)),
+                    Match.orElse(() => Effect.interrupt)
+                  )
+                })
+              ),
+              Match.orElse(() => Effect.void)
+            )
+          })
+        ),
+        Match.orElse(() => Effect.andThen(Deferred.succeed(entered, undefined), Effect.sleep(10)))
+      )
     )
 
     const services = Layer.merge(

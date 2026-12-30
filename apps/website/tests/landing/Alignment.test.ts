@@ -1,83 +1,92 @@
 import { readFile, mkdtemp, writeFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { it } from "@effect/vitest"
+import { Array, Effect, Option, String } from "effect"
 import * as Schema from "effect/Schema"
-import { assert, expect, test } from "vitest"
+import { assert, expect } from "vitest"
 import { readOwnerPreservation } from "./Preservation.ts"
 
-test("Definition modules stay in the API reference, separate from Getting Started", async () => {
-  const sidebar = await readFile("apps/website/src/components/docs/Sidebar.astro", "utf8")
+const readText = (path: string) => Effect.promise(() => readFile(path, "utf8"))
 
-  expect(sidebar).toMatch(
-    /href="\/docs"\s+aria-current=\{gettingStarted \? "page" : undefined\}\s*>\s*Getting Started\s*<\/a>/
-  )
+it.live("Definition modules stay in the API reference, separate from Getting Started", () =>
+  Effect.gen(function* () {
+    const sidebar = yield* readText("apps/website/src/components/docs/Sidebar.astro")
 
-  const groups = Schema.decodeSync(
-    Schema.fromJsonString(
-      Schema.Array(
-        Schema.Struct({
-          href: Schema.String,
-          modules: Schema.Array(Schema.Struct({ title: Schema.String }))
-        })
+    expect(sidebar).toMatch(
+      /href="\/docs"\s+aria-current=\{gettingStarted \? "page" : undefined\}\s*>\s*Getting Started\s*<\/a>/
+    )
+
+    const groups = yield* Schema.decodeEffect(
+      Schema.fromJsonString(
+        Schema.Array(
+          Schema.Struct({
+            href: Schema.String,
+            modules: Schema.Array(Schema.Struct({ title: Schema.String }))
+          })
+        )
       )
+    )(yield* readText("apps/website/src/content/docs/reference/module-navigation.json"))
+
+    const definition = Array.findFirst(groups, (group) => group.href === "/docs/reference/definitions")
+    assert(Option.isSome(definition))
+
+    Array.forEach(["Job", "Jobs", "Run", "Policy", "Trigger", "Retry", "Payload"], (title) => {
+      assert(
+        Array.some(definition.value.modules, (module) => module.title === title),
+        title
+      )
+    })
+
+    assert(!String.includes(sidebar, "#1-place-an-order-without-waiting-for-email"))
+    assert(!String.includes(sidebar, "Durable by design"))
+    assert(!String.includes(sidebar, "Effect-native. PostgreSQL-backed."))
+    assert(!String.includes(sidebar, "ej-nav-intro"))
+    assert(!String.includes(sidebar, "ej-nav-footer"))
+    const reference = yield* readText("apps/website/src/content/docs/reference/definitions.mdx")
+    assert(String.includes(reference, "title: Definitions and production"))
+  })
+)
+
+it.live("docs use a supported Github Dark theme without painting token spans", () =>
+  Effect.gen(function* () {
+    const config = yield* readText("apps/website/astro.config.ts")
+    assert(String.includes(config, 'themes: ["github-dark"]'))
+    assert(String.includes(config, 'codeFontSize: "14px"'))
+    assert(String.includes(config, 'codeLineHeight: "1.7"'))
+    const css = yield* readText("apps/website/src/styles/site/docs.css")
+    assert(!String.includes(css, "Walkthrough.css"))
+    assert(!/\.expressive-code[^{}]*\bspan\b/.test(css))
+    assert(String.includes(css, "--sl-color-bg: #171719"))
+    assert(String.includes(css, "--sl-color-accent: #b5a4d1"))
+  })
+)
+
+it.live("explicit owner references fail actionably instead of becoming a skipped PASS", () =>
+  Effect.gen(function* () {
+    yield* Effect.acquireUseRelease(
+      Effect.promise(() => mkdtemp(join(tmpdir(), "docs-preservation-input-"))),
+      (directory) =>
+        Effect.gen(function* () {
+          const path = join(directory, "approved.json")
+
+          const expectFailure = (message: RegExp) =>
+            Effect.promise(() => expect(readOwnerPreservation(path)).rejects.toThrow(message))
+
+          yield* expectFailure(/Requested owner preservation: cannot read reference manifest/)
+          yield* Effect.promise(() => writeFile(path, "not JSON"))
+          yield* expectFailure(/must be valid JSON/)
+
+          const incomplete = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
+            baseTree: String.repeat("0", 40),
+            provenance: "Interface negative test, not owner approval",
+            landingReadOnlyManifest: {}
+          })
+
+          yield* Effect.promise(() => writeFile(path, incomplete))
+          yield* expectFailure(/original complete 21-file/)
+        }),
+      (directory) => Effect.promise(() => rm(directory, { recursive: true, force: true }))
     )
-  )(await readFile("apps/website/src/content/docs/reference/module-navigation.json", "utf8"))
-
-  const definition = groups.find((group) => group.href === "/docs/reference/definitions")
-  assert(definition)
-
-  for (const title of ["Job", "Jobs", "Run", "Policy", "Trigger", "Retry", "Payload"]) {
-    assert(
-      definition.modules.some((module) => module.title === title),
-      title
-    )
-  }
-
-  assert(!sidebar.includes("#1-place-an-order-without-waiting-for-email"))
-  assert(!sidebar.includes("Durable by design"))
-  assert(!sidebar.includes("Effect-native. PostgreSQL-backed."))
-  assert(!sidebar.includes("ej-nav-intro"))
-  assert(!sidebar.includes("ej-nav-footer"))
-  const reference = await readFile("apps/website/src/content/docs/reference/definitions.mdx", "utf8")
-  assert(reference.includes("title: Definitions and production"))
-})
-
-test("docs use a supported Github Dark theme without painting token spans", async () => {
-  const config = await readFile("apps/website/astro.config.ts", "utf8")
-  assert(config.includes('themes: ["github-dark"]'))
-  assert(config.includes('codeFontSize: "14px"'))
-  assert(config.includes('codeLineHeight: "1.7"'))
-  const css = await readFile("apps/website/src/styles/site/docs.css", "utf8")
-  assert(!css.includes("Walkthrough.css"))
-  assert(!/\.expressive-code[^{}]*\bspan\b/.test(css))
-  assert(css.includes("--sl-color-bg: #171719"))
-  assert(css.includes("--sl-color-accent: #b5a4d1"))
-})
-
-test("explicit owner references fail actionably instead of becoming a skipped PASS", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "docs-preservation-input-"))
-
-  try {
-    const path = join(directory, "approved.json")
-
-    await expect(readOwnerPreservation(path)).rejects.toThrow(
-      /Requested owner preservation: cannot read reference manifest/
-    )
-
-    await writeFile(path, "not JSON")
-    await expect(readOwnerPreservation(path)).rejects.toThrow(/must be valid JSON/)
-
-    await writeFile(
-      path,
-      JSON.stringify({
-        baseTree: "0".repeat(40),
-        provenance: "Interface negative test, not owner approval",
-        landingReadOnlyManifest: {}
-      })
-    )
-
-    await expect(readOwnerPreservation(path)).rejects.toThrow(/original complete 21-file/)
-  } finally {
-    await rm(directory, { recursive: true, force: true })
-  }
-})
+  })
+)

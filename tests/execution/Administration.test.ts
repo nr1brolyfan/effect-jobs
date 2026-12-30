@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest"
-import { Effect, Layer, Stream } from "effect"
+import { Array, Effect, Layer, Option, Stream } from "effect"
 import { Jobs } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
 import { exercise } from "./Administration.js"
@@ -34,13 +34,13 @@ it.effect("bounds history pages, checks audit data and isolates keys per namespa
     yield* other.resume("mail", audit)
 
     yield* Effect.forEach(
-      Array.from({ length: 205 }, (_, i) => String(i)),
+      Array.makeBy(205, (i) => String(i)),
       (key) => admin.resume("mail", { ...audit, key }),
       { discard: true }
     )
 
     const history = yield* Stream.runCollect(admin.history())
     expect(history).toHaveLength(206)
-    expect(history.at(-1)?.request.key).toBe("204")
+    expect(Option.map(Array.last(history), (item) => item.request.key)).toEqual(Option.some("204"))
   }).pipe(Effect.provide(layer))
 )

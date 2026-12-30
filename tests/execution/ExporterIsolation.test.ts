@@ -1,10 +1,23 @@
 // Actual OTLP exporter with local synthetic transport faults; no external calls.
-// @effect-diagnostics unstableApiUsage:off
-import assert from "node:assert/strict"
+
 import { once } from "node:events"
 import { createServer } from "node:http"
-import { it } from "@effect/vitest"
-import { Cause, Effect, Exit, Layer, Logger, Metric, Option, References } from "effect"
+import { assert, chai, expect, it } from "@effect/vitest"
+import {
+  Array,
+  Boolean,
+  Cause,
+  Clock,
+  Match,
+  MutableRef,
+  Effect,
+  Exit,
+  Layer,
+  Logger,
+  Metric,
+  Option,
+  References
+} from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { OtlpExporter, OtlpSerialization, OtlpTracer } from "effect/observability"
 import { observe } from "../../src/core/Telemetry.js"
@@ -12,57 +25,81 @@ import { decodeTrace } from "./Otlp.js"
 
 const assertJobExport = (body: string) => {
   const trace = decodeTrace(body)
-  const spans = trace.resourceSpans.flatMap((resource) => resource.scopeSpans.flatMap((scope) => scope.spans))
 
-  assert.deepEqual(
-    spans.map((span) => span.name),
-    ["Jobs.execute"]
+  const spans = Array.flatMap(trace.resourceSpans, (resource) =>
+    Array.flatMap(resource.scopeSpans, (scope) => scope.spans)
   )
+
+  expect(Array.map(spans, (span) => span.name)).toStrictEqual(["Jobs.execute"])
 }
 
-for (const mode of ["accepted", "rejected", "slow", "disconnected", "unrelated"] as const) {
+const cases = [
+  { mode: "accepted", status: 200, manual: true },
+  { mode: "rejected", status: 400, manual: true },
+  { mode: "slow", status: undefined, manual: false },
+  { mode: "disconnected", status: undefined, manual: false },
+  { mode: "unrelated", status: 200, manual: true }
+] as const
+
+Array.forEach(cases, ({ mode, status, manual }) => {
   it.live(`collector ${mode} does not change job result; finite flush/shutdown`, () =>
     Effect.gen(function* () {
-      const received: Array<{
-        method: string | undefined
-        url: string | undefined
-        body: string
-      }> = []
+      const received = MutableRef.make<
+        Array<{
+          method: string | undefined
+          url: string | undefined
+          body: string
+        }>
+      >([])
 
-      const statuses: number[] = []
-      const errors: string[] = []
-      let attempts = 0
-      let interrupted = 0
+      const statuses = MutableRef.make<number[]>([])
+      const errors = MutableRef.make<string[]>([])
+      const attempts = MutableRef.make(0)
+      const interrupted = MutableRef.make(0)
 
       const server = createServer((request, response) => {
         request.setEncoding("utf8")
-        let body = ""
+        const body = MutableRef.make("")
 
         request.on("data", (chunk: string) => {
-          body += chunk
+          MutableRef.update(body, (text) => text + chunk)
         })
 
         request.on("end", () => {
-          received.push({ method: request.method, url: request.url, body })
+          MutableRef.update(received, (requests) =>
+            Array.append(requests, {
+              method: request.method,
+              url: request.url,
+              body: MutableRef.get(body)
+            })
+          )
 
-          if (mode === "disconnected") {
-            request.socket.destroy()
-          } else if (mode !== "slow") {
-            response.writeHead(mode === "rejected" ? 400 : 200).end()
-          }
+          Match.value(mode).pipe(
+            Match.when("disconnected", () => request.socket.destroy()),
+            Match.when("slow", () => undefined),
+            Match.orElse(() => {
+              assert.isDefined(status)
+              response.writeHead(status).end()
+            })
+          )
         })
       })
 
       yield* Effect.acquireRelease(
         Effect.promise(() => once(server.listen(0, "127.0.0.1"), "listening")),
         () =>
-          Effect.promise(
-            () =>
-              new Promise<void>((resolve, reject) => {
-                server.close((error) => (error ? reject(error) : resolve()))
-                server.closeAllConnections()
-              })
-          )
+          Effect.callback<void>((resume) => {
+            server.close((error) =>
+              resume(
+                Option.match(Option.fromNullishOr(error), {
+                  onNone: () => Effect.void,
+                  onSome: Effect.die
+                })
+              )
+            )
+
+            server.closeAllConnections()
+          })
       )
 
       const transport = Layer.effect(
@@ -73,15 +110,24 @@ for (const mode of ["accepted", "rejected", "slow", "disconnected", "unrelated"]
           return client.pipe(
             HttpClient.tapRequest(() =>
               Effect.sync(() => {
-                attempts++
+                MutableRef.increment(attempts)
               })
             ),
-            HttpClient.tap((response) => Effect.sync(() => statuses.push(response.status))),
-            HttpClient.tapError((error) => Effect.sync(() => errors.push(error.reason._tag))),
+            HttpClient.tap((response) =>
+              Effect.sync(() =>
+                MutableRef.update(statuses, (values) => Array.append(values, response.status))
+              )
+            ),
+            HttpClient.tapError((error) =>
+              Effect.sync(() =>
+                MutableRef.update(errors, (values) => Array.append(values, error.reason._tag))
+              )
+            ),
+
             HttpClient.transformResponse(
               Effect.onInterrupt(() =>
                 Effect.sync(() => {
-                  interrupted++
+                  MutableRef.increment(interrupted)
                 })
               )
             )
@@ -89,7 +135,7 @@ for (const mode of ["accepted", "rejected", "slow", "disconnected", "unrelated"]
         })
       ).pipe(Layer.provide(FetchHttpClient.layer))
 
-      const started = performance.now()
+      const started = yield* Clock.monotonicTimeNanos
 
       const address = server.address()
       assert.ok(address !== null && typeof address !== "string")
@@ -106,19 +152,22 @@ for (const mode of ["accepted", "rejected", "slow", "disconnected", "unrelated"]
         const work = Effect.succeed(42)
 
         const result = yield* work.pipe(
-          mode === "unrelated" ? Effect.withSpan("application.unrelated") : observe("Jobs.execute"),
+          Boolean.match(mode === "unrelated", {
+            onTrue: () => Effect.withSpan("application.unrelated"),
+            onFalse: () => observe("Jobs.execute")
+          }),
           Effect.withTracer(tracer)
         )
 
-        assert.equal(attempts, 0, "job completes before export begins")
+        assert.strictEqual(MutableRef.get(attempts), 0, "job completes before export begins")
 
         // A disconnected collector triggers a transport retry after one second.
         // A manual 500 ms wait followed by 500 ms of shutdown races that retry.
         // Exercise the bounded shutdown flush alone for both transport faults.
-        const flush =
-          mode === "slow" || mode === "disconnected"
-            ? undefined
-            : yield* (yield* OtlpExporter.Flusher).flush.pipe(Effect.timeoutOption("500 millis"))
+        const flush = yield* Effect.when(
+          (yield* OtlpExporter.Flusher).flush.pipe(Effect.timeoutOption("500 millis")),
+          Effect.succeed(manual)
+        )
 
         return { result, flush }
       }).pipe(
@@ -128,37 +177,39 @@ for (const mode of ["accepted", "rejected", "slow", "disconnected", "unrelated"]
         Effect.scoped
       )
 
-      assert.equal(result, 42)
-      assert.equal(attempts, 1)
-      assert.equal(received.length, 1)
-      const [request] = received
+      assert.strictEqual(result, 42)
+      assert.strictEqual(MutableRef.get(attempts), 1)
+      assert.strictEqual(MutableRef.get(received).length, 1)
+      const [request] = MutableRef.get(received)
       assert.ok(request)
-      assert.equal(request.method, "POST")
-      assert.equal(request.url, "/v1/traces")
+      assert.strictEqual(request.method, "POST")
+      assert.strictEqual(request.url, "/v1/traces")
 
-      if (mode === "unrelated") {
+      Boolean.match(mode === "unrelated", {
         // The old attempt counter and business result pass with unrelated telemetry.
-        assert.throws(() => assertJobExport(request.body), assert.AssertionError)
-      } else {
-        assertJobExport(request.body)
-      }
+        onTrue: () => assert.throws(() => assertJobExport(request.body), chai.AssertionError),
+        onFalse: () => assertJobExport(request.body)
+      })
 
-      assert.deepEqual(
-        statuses,
-        mode === "slow" || mode === "disconnected" ? [] : [mode === "rejected" ? 400 : 200]
+      expect(MutableRef.get(statuses)).toStrictEqual(Option.toArray(Option.fromNullishOr(status)))
+
+      expect(MutableRef.get(errors)).toStrictEqual(
+        Boolean.match(mode === "disconnected", {
+          onTrue: () => ["TransportError"],
+          onFalse: () => []
+        })
       )
 
-      assert.deepEqual(errors, mode === "disconnected" ? ["TransportError"] : [])
-      assert.equal(interrupted, mode === "slow" ? 1 : 0)
+      assert.strictEqual(MutableRef.get(interrupted), Number(mode === "slow"))
+      assert.strictEqual(Option.isSome(Option.flatten(flush)), manual)
 
-      if (mode === "accepted" || mode === "rejected" || mode === "unrelated") {
-        assert.ok(flush && Option.isSome(flush))
-      }
-
-      assert.ok(performance.now() - started < 2500, "bounded finite workload/shutdown")
+      assert.ok(
+        (yield* Clock.monotonicTimeNanos) - started < 2_500_000_000n,
+        "bounded finite workload/shutdown"
+      )
     })
   )
-}
+})
 
 it.effect("metrics survive disabled tracing/logs; synchronous sink defects remain defects", () =>
   Effect.gen(function* () {
@@ -172,7 +223,8 @@ it.effect("metrics survive disabled tracing/logs; synchronous sink defects remai
     )
 
     assert.ok(
-      samples.some(
+      Array.some(
+        samples,
         (metric) =>
           metric.id === "effect_jobs_operation_total" && metric.type === "Counter" && metric.state.count === 1
       )
@@ -181,6 +233,7 @@ it.effect("metrics survive disabled tracing/logs; synchronous sink defects remai
     const defect = new Error("SYNTHETIC_SYNC_SINK_DEFECT")
 
     const logger = Logger.make(() => {
+      // oxlint-disable-next-line effect-jobs/no-throw -- A synchronous foreign logger must throw to exercise defect capture.
       throw defect
     })
 
@@ -194,10 +247,10 @@ it.effect("metrics survive disabled tracing/logs; synchronous sink defects remai
 
     const assertSinkDefect = (candidate: Exit.Exit<unknown, unknown>) => {
       assert.ok(Exit.isFailure(candidate))
-      assert.equal(candidate.cause.reasons.length, 1)
+      assert.strictEqual(candidate.cause.reasons.length, 1)
       const [reason] = candidate.cause.reasons
       assert.ok(reason && Cause.isDieReason(reason))
-      assert.equal(reason.defect, defect)
+      assert.strictEqual(reason.defect, defect)
     }
 
     assertSinkDefect(exit)
@@ -209,7 +262,7 @@ it.effect("metrics survive disabled tracing/logs; synchronous sink defects remai
       )
     )
 
-    assert.equal(unrelatedFailure._tag, "Failure")
-    assert.throws(() => assertSinkDefect(unrelatedFailure), assert.AssertionError)
+    assert.strictEqual(unrelatedFailure._tag, "Failure")
+    assert.throws(() => assertSinkDefect(unrelatedFailure), chai.AssertionError)
   })
 )

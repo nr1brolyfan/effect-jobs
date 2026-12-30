@@ -1,10 +1,14 @@
-import assert from "node:assert/strict"
-import { test } from "vitest"
+import { it } from "@effect/vitest"
+import { Effect } from "effect"
+import { expect } from "vitest"
 import { runQualification } from "./Runner.js"
 
-for (const name of ["Browser", "Reconciliation", "Primitives"]) {
-  test(`${name}: qualify the dashboard in Chromium`, async () => {
-    const result = await runQualification(`vitest-${name}`, `apps/website/tests/ui/${name}.ts`)
-    assert.equal(result.exitCode, 0, result.stderr)
+it.live.each(["Browser", "Reconciliation", "Primitives"])(`%s: qualify the dashboard in Chromium`, (name) =>
+  Effect.gen(function* () {
+    const result = yield* Effect.promise(() =>
+      runQualification(`vitest-${name}`, `apps/website/tests/ui/${name}.ts`)
+    )
+
+    expect(result.exitCode, result.stderr).toBe(0)
   })
-}
+)

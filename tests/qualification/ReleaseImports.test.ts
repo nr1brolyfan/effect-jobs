@@ -1,9 +1,10 @@
-import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { mkdtempDisposableSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { test } from "vitest"
+import { it } from "@effect/vitest"
+import { Array, Effect, Record, Schema } from "effect"
+import { expect, test } from "vitest"
 import manifest from "../../package.json" with { type: "json" }
 import { checkGraph, parseImports } from "../../scripts/release-imports.ts"
 import { candidate, checkManifest, filename, hashes } from "../../scripts/Release.ts"
@@ -22,9 +23,11 @@ test("only the alpha.7 package surface is public", () => {
     "dist/index.js"
   ]
 
-  for (const name of removed) {
-    assert.equal(Object.hasOwn(manifest.exports, `./${name}`), false)
-  }
+  const exports: Readonly<Record<string, unknown>> = manifest.exports
+
+  Array.forEach(removed, (name) => {
+    expect(Record.has(exports, `./${name}`)).toBe(false)
+  })
 
   // Exercise native package exports without Vitest's module resolver.
   execFileSync(process.execPath, [
@@ -69,21 +72,18 @@ export { Job as Other } from "actual-export"
     }
   ])
 
-  assert.deepEqual(
-    result.map((entry) => entry.imports),
+  expect(Array.map(result, (entry) => entry.imports)).toStrictEqual([
     [
-      [
-        "effect",
-        "node:fs",
-        "drizzle-orm/pg-core",
-        "actual-dynamic",
-        "escaped",
-        "nested-dynamic",
-        "template-dynamic"
-      ],
-      ["effect", "actual-type", "actual-require", "actual-export"]
-    ]
-  )
+      "effect",
+      "node:fs",
+      "drizzle-orm/pg-core",
+      "actual-dynamic",
+      "escaped",
+      "nested-dynamic",
+      "template-dynamic"
+    ],
+    ["effect", "actual-type", "actual-require", "actual-export"]
+  ])
 })
 
 test("transitive JS and declaration dependencies must stay portable", () => {
@@ -100,43 +100,43 @@ test("transitive JS and declaration dependencies must stay portable", () => {
       [entry]
     )
 
-  assert.deepEqual(check("export {}"), { ".": ["effect"] })
+  expect(check("export {}")).toStrictEqual({ ".": ["effect"] })
 
-  for (const source of [
-    'import "effect-jobs/Job"',
-    'export * from "node:fs"',
-    'import("other")',
-    'require("pg")'
-  ]) {
-    assert.throws(() => check(source), /Unexpected dependency/)
-  }
-
-  assert.throws(() => check('import("./missing.js")'), /Missing relative import/)
-  assert.throws(() => check('import("../outside.js")'), /Invalid relative import/)
-  assert.throws(() => check("import(name)"), /Computed import/)
-  assert.throws(() => check('import "drizzle-orm"'), /Wrong peers/)
-  assert.throws(() => check("", 'export type T = import("alchemy").T'), /Wrong peers/)
-  assert.throws(() => check("", 'export type T = import("./missing.js").T'), /Missing relative import/)
-})
-
-test("an archive substitution fails with the original receipt", () => {
-  using scratch = mkdtempDisposableSync(join(tmpdir(), "effect-jobs-digest-"))
-  const archive = join(scratch.path, filename)
-  writeFileSync(archive, "original")
-  const digest = hashes(archive)
-
-  writeFileSync(
-    join(scratch.path, "artifact.json"),
-    JSON.stringify({
-      name: manifest.name,
-      version: manifest.version,
-      filename,
-      ...digest
-    })
+  Array.forEach(
+    ['import "effect-jobs/Job"', 'export * from "node:fs"', 'import("other")', 'require("pg")'],
+    (source) => {
+      expect(() => check(source)).toThrow(/Unexpected dependency/)
+    }
   )
 
-  assert.equal(candidate(archive, digest.sha256).sha256, digest.sha256)
-  assert.throws(() => candidate(archive, "wrong"), /differs from handoff/)
-  writeFileSync(archive, "changed")
-  assert.throws(() => candidate(archive, digest.sha256), /deep-equal/)
+  expect(() => check('import("./missing.js")')).toThrow(/Missing relative import/)
+  expect(() => check('import("../outside.js")')).toThrow(/Invalid relative import/)
+  expect(() => check("import(name)")).toThrow(/Computed import/)
+  expect(() => check('import "drizzle-orm"')).toThrow(/Wrong peers/)
+  expect(() => check("", 'export type T = import("alchemy").T')).toThrow(/Wrong peers/)
+  expect(() => check("", 'export type T = import("./missing.js").T')).toThrow(/Missing relative import/)
 })
+
+it.effect("an archive substitution fails with the original receipt", () =>
+  Effect.gen(function* () {
+    using scratch = mkdtempDisposableSync(join(tmpdir(), "effect-jobs-digest-"))
+    const archive = join(scratch.path, filename)
+    writeFileSync(archive, "original")
+    const digest = hashes(archive)
+
+    writeFileSync(
+      join(scratch.path, "artifact.json"),
+      yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Json))({
+        name: manifest.name,
+        version: manifest.version,
+        filename,
+        ...digest
+      })
+    )
+
+    expect(candidate(archive, digest.sha256).sha256).toBe(digest.sha256)
+    expect(() => candidate(archive, "wrong")).toThrow(/differs from handoff/)
+    writeFileSync(archive, "changed")
+    expect(() => candidate(archive, digest.sha256)).toThrow(/deep-equal/)
+  })
+)

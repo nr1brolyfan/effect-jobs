@@ -53,6 +53,6 @@ const example = Effect.gen(function* () {
 })
 
 await Effect.runPromise(
-  // @effect-diagnostics-next-line unstableApiUsage:off
+  // Keep the database local to this example.
   example.pipe(Effect.provide(BunDb.layer({ filename: ":memory:", foreignKeys: true })))
 )

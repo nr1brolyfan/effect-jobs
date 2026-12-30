@@ -21,7 +21,10 @@
             }
           },
           {
-            "include": ["apps/playground-worker/hosting/Database.ts"],
+            "include": [
+              "apps/playground-worker/hosting/Database.ts",
+              "apps/website/examples/docs/bun-sqlite/Check.ts"
+            ],
             "options": { "allowedUnstableApis": ["@effect/sql-sqlite-bun/SqliteClient#layer"] }
           },
           {
@@ -50,6 +53,7 @@
     "apps/**/*.ts",
     "apps/**/*.tsx",
     "apps/**/*.d.ts",
+    "tools/lint/**/*.ts",
     "vite.config.ts"
   ],
   "exclude": [

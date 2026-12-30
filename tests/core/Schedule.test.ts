@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest"
-import { Effect, Schema } from "effect"
+import { Boolean, Effect, Schema } from "effect"
 import * as Operation from "../../src/core/Operation.js"
 import * as Schedule from "../../src/core/Schedule.js"
 import * as Time from "../../src/core/Time.js"
@@ -23,32 +23,41 @@ it.effect("rejects missing and competing strategies at the trigger and persisted
     // @ts-expect-error a JavaScript caller can omit both strategies
     const neither = Trigger.make("neither", { job })
 
-    for (const trigger of [both, neither]) {
-      expect(yield* Effect.flip(trigger.prepare)).toMatchObject({ _tag: "Invalid", field: "trigger" })
-    }
+    yield* Effect.forEach(
+      [both, neither],
+      (trigger) =>
+        Effect.gen(function* () {
+          expect(yield* Effect.flip(trigger.prepare)).toMatchObject({
+            _tag: "Invalid",
+            field: "trigger"
+          })
+        }),
+      { discard: true }
+    )
   })
 )
 
-it.prop(
+it.effect.prop(
   "preserves exactly one timing field through request decoding and command construction",
   [Time.Timestamp],
-  ([value]) => {
-    const decode = Schema.decodeUnknownSync(Operation.Request)
-    const isRequest = Schema.is(Operation.Request)
-    expect(isRequest({ ...request, at: value, delay: value })).toBe(false)
-    expect(isRequest({ ...request, at: null, delay: null })).toBe(false)
-    expect(isRequest({ ...request, action: "Cancel", at: value, delay: null })).toBe(false)
+  ([value]) =>
+    Effect.gen(function* () {
+      const decode = Schema.decodeUnknownEffect(Operation.Request)
+      const isRequest = Schema.is(Operation.Request)
+      expect(isRequest({ ...request, at: value, delay: value })).toBe(false)
+      expect(isRequest({ ...request, at: null, delay: null })).toBe(false)
+      expect(isRequest({ ...request, action: "Cancel", at: value, delay: null })).toBe(false)
 
-    expect(Operation.command(decode({ ...request, at: value, delay: null }))).toEqual({
-      _tag: "Reschedule",
-      schedule: { at: value }
-    })
+      expect(Operation.command(yield* decode({ ...request, at: value, delay: null }))).toEqual({
+        _tag: "Reschedule",
+        schedule: { at: value }
+      })
 
-    expect(Operation.command(decode({ ...request, at: null, delay: value }))).toEqual({
-      _tag: "Reschedule",
-      schedule: { delay: value }
-    })
-  },
+      expect(Operation.command(yield* decode({ ...request, at: null, delay: value }))).toEqual({
+        _tag: "Reschedule",
+        schedule: { delay: value }
+      })
+    }),
   { arbitrary: { runs: 100, seed: 713 } }
 )
 
@@ -60,13 +69,18 @@ it.effect.prop(
       const relative = Time.scheduledAt({ delay }, now)
       const absolute = Time.scheduledAt({ at: now + delay }, now)
 
-      if (now + delay > Time.maximum) {
-        expect(yield* Effect.flip(relative)).toMatchObject({ _tag: "Invalid", field: "delay" })
-        expect(yield* Effect.flip(absolute)).toMatchObject({ _tag: "Invalid", field: "at" })
-      } else {
-        expect(yield* relative).toBe(now + delay)
-        expect(yield* absolute).toBe(now + delay)
-      }
+      yield* Boolean.match(now + delay > Time.maximum, {
+        onTrue: () =>
+          Effect.gen(function* () {
+            expect(yield* Effect.flip(relative)).toMatchObject({ _tag: "Invalid", field: "delay" })
+            expect(yield* Effect.flip(absolute)).toMatchObject({ _tag: "Invalid", field: "at" })
+          }),
+        onFalse: () =>
+          Effect.gen(function* () {
+            expect(yield* relative).toBe(now + delay)
+            expect(yield* absolute).toBe(now + delay)
+          })
+      })
     }),
   { arbitrary: { runs: 100, seed: 714 } }
 )

@@ -1,19 +1,24 @@
-import assert from "node:assert/strict"
 import { inspect } from "node:util"
-import { expect, it } from "@effect/vitest"
+import { assert, expect, it } from "@effect/vitest"
 import {
+  Array,
+  Boolean,
   Cause,
   Clock,
   Effect,
   Exit,
   Layer,
   Logger,
+  Match,
   Metric,
+  MutableRef,
+  Option,
   References,
   Schema,
   SchemaGetter,
   Scope,
   Stream,
+  String,
   Tracer
 } from "effect"
 import { TestClock } from "effect/testing"
@@ -21,26 +26,33 @@ import * as Telemetry from "../../src/core/Telemetry.js"
 import { Job, Jobs, Retry } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
 
-const Work = Job.make("Work", { input: Schema.String, success: Schema.String, error: Schema.String })
+const Work = Job.make("Work", {
+  input: Schema.String,
+  success: Schema.String,
+  error: Schema.String
+})
+
 const Batch = Job.make("Batch", { success: Schema.Array(Schema.String) })
 const all = Jobs.make("Queue").pipe(Jobs.add(Batch), Jobs.add(Work))
 
 const layer = Layer.merge(Jobs.client(all), Jobs.Admin.layer).pipe(Layer.provideMerge(TestJobs.layer))
 
 const capture = () => {
-  const spans: Array<Tracer.NativeSpan> = []
-  const logs: Array<ReturnType<typeof Logger.formatStructured.log>> = []
+  const spans = MutableRef.make<ReadonlyArray<Tracer.NativeSpan>>([])
+  const logs = MutableRef.make<ReadonlyArray<ReturnType<typeof Logger.formatStructured.log>>>([])
 
   const tracer = Tracer.make({
     span(options) {
       const span = new Tracer.NativeSpan(options)
-      spans.push(span)
+      MutableRef.update(spans, Array.append(span))
 
       return span
     }
   })
 
-  const logger = Logger.make((options) => logs.push(Logger.formatStructured.log(options)))
+  const logger = Logger.make(
+    (options) => MutableRef.updateAndGet(logs, Array.append(Logger.formatStructured.log(options))).length
+  )
 
   const run = <A, E>(work: Effect.Effect<A, E, Jobs.Client | Jobs.Admin | Jobs.Store>) =>
     work.pipe(
@@ -55,12 +67,12 @@ const capture = () => {
       Effect.withLogSpan("PRIVATE_SPAN")
     )
 
-  return { spans, logs, run }
+  return { run, snapshot: () => ({ spans: MutableRef.get(spans), logs: MutableRef.get(logs) }) }
 }
 
 it.effect("keeps callback logs and annotations off jobs spans while preserving application traces", () =>
   Effect.gen(function* () {
-    const { run, spans, logs } = capture()
+    const { run, snapshot } = capture()
 
     const callback = Effect.fnUntraced(function* (name: string) {
       yield* Effect.logInfo("PRIVATE_MESSAGE")
@@ -98,24 +110,37 @@ it.effect("keeps callback logs and annotations off jobs spans while preserving a
       }).pipe(Effect.provide(Jobs.client(Jobs.make("Logging").pipe(Jobs.add(job), Jobs.add(batch)))))
     )
 
-    const owned = spans.filter((span) => span.name.startsWith("Jobs."))
+    const { spans, logs } = snapshot()
+    const owned = Array.filter(spans, (span) => String.startsWith(span.name, "Jobs."))
 
-    for (const span of owned) {
-      expect(span.events.map(([name]) => name)).toEqual(["effect-jobs operation completed"])
+    Array.forEach(owned, (span) => {
+      expect(Array.map(span.events, ([name]) => name)).toEqual(["effect-jobs operation completed"])
       expect(inspect([span.events, span.attributes], { depth: null })).not.toContain("PRIVATE_")
       expect(span.status).toMatchObject({ _tag: "Ended", exit: Exit.void })
-    }
+    })
 
-    const children = spans.filter(
-      (span) => span.name.startsWith("application.") && span.name !== "application.await"
+    const children = Array.filter(
+      spans,
+      (span) => String.startsWith(span.name, "application.") && span.name !== "application.await"
     )
 
-    const parents = children.map((child) => {
+    const parents = Array.map(children, (child) => {
       const { parent } = child
       assert.ok(parent._tag === "Some")
-      const owner = spans.find((span) => span.spanId === parent.value.spanId)
+
+      const owner = Option.getOrUndefined(
+        Array.findFirst(spans, (span) => span.spanId === parent.value.spanId)
+      )
+
       assert.ok(owner)
-      expect(parent.value._tag).toBe(owner.name.startsWith("Jobs.") ? "ExternalSpan" : "Span")
+
+      expect(parent.value._tag).toBe(
+        Boolean.match(String.startsWith(owner.name, "Jobs."), {
+          onTrue: () => "ExternalSpan",
+          onFalse: () => "Span"
+        })
+      )
+
       expect(child.traceId).toBe(owner.traceId)
       expect(child.attributes.get("request")).toBe("PRIVATE_REQUEST")
       expect(child.events[0]?.[2]).toMatchObject({ user: "PRIVATE_USER" })
@@ -134,22 +159,24 @@ it.effect("keeps callback logs and annotations off jobs spans while preserving a
       ["application.prepare", "Jobs.execute"]
     ])
 
-    expect(spans.find((span) => span.name === "application.await")?.attributes.get("secret")).toBe(
-      "PRIVATE_ATTRIBUTE"
-    )
+    expect(
+      Option.getOrUndefined(
+        Array.findFirst(spans, (span) => span.name === "application.await")
+      )?.attributes.get("secret")
+    ).toBe("PRIVATE_ATTRIBUTE")
 
-    const messages = logs.filter((log) => log.message === "PRIVATE_MESSAGE")
+    const messages = Array.filter(logs, (log) => log.message === "PRIVATE_MESSAGE")
     expect(messages).toHaveLength(children.length)
 
-    for (const message of messages) {
+    Array.forEach(messages, (message) => {
       expect(message.annotations).toMatchObject({ user: "PRIVATE_USER" })
-    }
+    })
   })
 )
 
 it.effect("isolates finalizers registered directly on decoder and handler scopes", () =>
   Effect.gen(function* () {
-    const { run, spans, logs } = capture()
+    const { run, snapshot } = capture()
 
     const cleanup = Effect.andThen(
       Effect.logInfo("PRIVATE_CLEANUP"),
@@ -175,17 +202,18 @@ it.effect("isolates finalizers registered directly on decoder and handler scopes
       }).pipe(Effect.provide(Layer.merge(Jobs.client(task), Jobs.worker(handler))))
     )
 
-    expect(logs.filter((entry) => entry.message === "PRIVATE_CLEANUP")).toHaveLength(3)
+    const { spans, logs } = snapshot()
+    expect(Array.filter(logs, (entry) => entry.message === "PRIVATE_CLEANUP")).toHaveLength(3)
 
-    for (const span of spans) {
+    Array.forEach(spans, (span) => {
       expect(inspect([span.events, span.attributes], { depth: null })).not.toContain("PRIVATE_")
-    }
+    })
   })
 )
 
 it.effect("uses the transaction as the external parent across a disabled driver span", () =>
   Effect.gen(function* () {
-    const { run, spans } = capture()
+    const { run, snapshot } = capture()
     yield* TestClock.adjust(100)
 
     const parent = yield* run(
@@ -199,10 +227,17 @@ it.effect("uses the transaction as the external parent across a disabled driver 
       )
     )
 
+    const { spans } = snapshot()
     expect(spans).toHaveLength(1)
     const [transaction] = spans
     assert.ok(transaction)
-    expect(transaction.status).toMatchObject({ _tag: "Ended", startTime: 0n, endTime: 0n, exit: Exit.void })
+
+    expect(transaction.status).toMatchObject({
+      _tag: "Ended",
+      startTime: 0n,
+      endTime: 0n,
+      exit: Exit.void
+    })
 
     expect(parent).toMatchObject({
       _tag: "ExternalSpan",
@@ -216,30 +251,26 @@ it.effect(
   "correlates attempts and dependencies without exporting payloads, audit receipts or request labels",
   () =>
     Effect.gen(function* () {
-      const { run, spans, logs } = capture()
+      const { run, snapshot } = capture()
       const parent = Batch.handle(() => Effect.succeed(Job.children(Work, { inputs: ["PRIVATE_INPUT"] })))
-      let releases = 0
+      const releases = MutableRef.make(0)
 
       const handler = Work.handle(
         Effect.fnUntraced(function* (input) {
           yield* Effect.addFinalizer(() =>
             Effect.sync(() => {
-              releases++
+              MutableRef.increment(releases)
             })
           )
 
           yield* Effect.annotateCurrentSpan("secret", input)
           const current = yield* Job.Current
 
-          if (current.attempt === 1) {
-            return yield* new Job.Transient({ retryAfter: 500 })
-          }
-
-          if (current.attempt === 2) {
-            return yield* Effect.fail("PRIVATE_ERROR")
-          }
-
-          return "PRIVATE_SUCCESS"
+          return yield* Match.value(current.attempt).pipe(
+            Match.when(1, () => Effect.fail(new Job.Transient({ retryAfter: 500 }))),
+            Match.when(2, () => Effect.fail("PRIVATE_ERROR")),
+            Match.orElse(() => Effect.succeed("PRIVATE_SUCCESS"))
+          )
         }),
         {
           retry: Retry.fixed({ attempts: 3, delay: 100 }),
@@ -263,17 +294,20 @@ it.effect(
           )
 
           expect((yield* execute).started).toBe(2)
-          expect(releases).toBe(1)
+          expect(MutableRef.get(releases)).toBe(1)
           yield* TestClock.adjust(500)
           expect((yield* execute).started).toBe(1)
           yield* TestClock.adjust(100)
           expect((yield* execute).started).toBe(1)
-          expect(releases).toBe(3)
+          expect(MutableRef.get(releases)).toBe(3)
           expect(yield* batch.await).toEqual(["PRIVATE_SUCCESS"])
           const [child] = yield* Stream.runCollect(batch.children)
           assert.ok(child)
           const events = yield* Stream.runCollect(admin.events(child.id))
-          expect(events.flatMap((event) => event.retry ?? [])).toEqual(["Transient", "Domain"])
+
+          expect(Array.flatMap(events, (event) => Option.toArray(Option.fromNullishOr(event.retry)))).toEqual(
+            ["Transient", "Domain"]
+          )
 
           yield* admin.pause("default", {
             key: "PRIVATE_COMMAND",
@@ -287,7 +321,9 @@ it.effect(
         })
       )
 
-      expect(spans.map((span) => span.name)).toEqual(
+      const { spans, logs } = snapshot()
+
+      expect(Array.map(spans, (span) => span.name)).toEqual(
         expect.arrayContaining([
           "Jobs.submit",
           "Jobs.transaction",
@@ -298,8 +334,15 @@ it.effect(
         ])
       )
 
-      const attempts = spans.filter((span) => span.name === "Jobs.execute")
-      expect(attempts.map((span) => span.attributes.get("job.id"))).toEqual([id, childId, childId, childId])
+      const attempts = Array.filter(spans, (span) => span.name === "Jobs.execute")
+
+      expect(Array.map(attempts, (span) => span.attributes.get("job.id"))).toEqual([
+        id,
+        childId,
+        childId,
+        childId
+      ])
+
       expect(attempts[0]?.attributes.get("job.children")).toBe(1)
       expect(attempts[1]?.attributes.get("job.parent")).toBe(id)
       expect(attempts[1]?.attributes.get("job.retry")).toBe("Transient")
@@ -307,11 +350,13 @@ it.effect(
       expect(attempts[3]?.attributes.get("job.attempt")).toBe(3)
       expect(attempts[3]?.attributes.get("job.state")).toBe("Succeeded")
 
-      for (const span of spans) {
+      Array.forEach(spans, (span) => {
         expect(span.status).toMatchObject({ _tag: "Ended", exit: Exit.void })
-      }
+      })
 
-      const metric = (id: string) => metrics.find((entry) => entry.id === id)
+      const metric = (id: string) =>
+        Option.getOrUndefined(Array.findFirst(metrics, (entry) => entry.id === id))
+
       expect(metric("effect_jobs_claims_total")).toMatchObject({ state: { count: 4 } })
       expect(metric("effect_jobs_execution_in_flight")).toMatchObject({ state: { count: 0 } })
       expect(metric("effect_jobs_slot_wait_millis")).toBeDefined()
@@ -323,9 +368,10 @@ it.effect(
       })
 
       expect(
-        metrics
-          .filter((entry) => entry.id === "effect_jobs_settlements_total")
-          .map((entry) => entry.attributes)
+        Array.map(
+          Array.filter(metrics, (entry) => entry.id === "effect_jobs_settlements_total"),
+          (entry) => entry.attributes
+        )
       ).toContainEqual(expect.objectContaining({ retry: "Transient" }))
 
       expect(logs.length).toBeGreaterThan(0)
@@ -336,15 +382,15 @@ it.effect(
 
 it.effect("leaves a failed settlement to recovery and reports uncertainty without a handler replay", () =>
   Effect.gen(function* () {
-    const { run, spans, logs } = capture()
-    let attempts = 0
+    const { run, snapshot } = capture()
+    const attempts = MutableRef.make(0)
     const rejected = new Jobs.StorageError({ operation: "transaction", outcome: "Unknown" })
     const defect = new Error("PRIVATE_DRIVER_DETAIL")
     const cause = Cause.combine(Cause.fail(rejected), Cause.die(defect))
 
     const handler = Work.handle((input) =>
       Effect.sync(() => {
-        attempts++
+        MutableRef.increment(attempts)
 
         return input
       })
@@ -357,7 +403,10 @@ it.effect("leaves a failed settlement to recovery and reports uncertainty withou
 
         const exit = yield* Jobs.drain().pipe(
           Effect.provide(Jobs.worker(handler)),
-          Effect.provideService(Jobs.Store, { ...storage, settle: () => Effect.failCause(cause) }),
+          Effect.provideService(Jobs.Store, {
+            ...storage,
+            settle: () => Effect.failCause(cause)
+          }),
           Effect.exit
         )
 
@@ -368,14 +417,19 @@ it.effect("leaves a failed settlement to recovery and reports uncertainty withou
       })
     )
 
-    expect(attempts).toBe(1)
+    const { spans, logs } = snapshot()
+    expect(MutableRef.get(attempts)).toBe(1)
 
-    expect(metrics.find((metric) => metric.id === "effect_jobs_execution_in_flight")?.state).toMatchObject({
+    expect(
+      Option.getOrUndefined(
+        Array.findFirst(metrics, (metric) => metric.id === "effect_jobs_execution_in_flight")
+      )?.state
+    ).toMatchObject({
       count: 0
     })
 
-    expect(metrics.some((metric) => metric.id === "effect_jobs_settlements_total")).toBe(false)
-    const settlement = spans.find((span) => span.name === "Jobs.settle")
+    expect(Array.some(metrics, (metric) => metric.id === "effect_jobs_settlements_total")).toBe(false)
+    const settlement = Option.getOrUndefined(Array.findFirst(spans, (span) => span.name === "Jobs.settle"))
     assert.ok(settlement)
     expect(settlement.attributes.get("jobs.outcome")).toBe("unknown")
     expect(settlement.attributes.get("jobs.cause_kind")).toBe("mixed")
@@ -387,13 +441,13 @@ it.effect(
   "uses the current invocation's tracer and metric registry after the installation scope has returned",
   () =>
     Effect.gen(function* () {
-      const { run, spans } = capture()
-      const installed: Array<Tracer.NativeSpan> = []
+      const { run, snapshot } = capture()
+      const installed = MutableRef.make<ReadonlyArray<Tracer.NativeSpan>>([])
 
       const old = Tracer.make({
         span(options) {
           const span = new Tracer.NativeSpan(options)
-          installed.push(span)
+          MutableRef.update(installed, Array.append(span))
 
           return span
         }
@@ -416,12 +470,19 @@ it.effect(
         )
       )
 
-      expect(installed.map((span) => span.name)).toEqual(["install"])
-      const cycle = spans.find((span) => span.name === "Jobs.drain")
+      const { spans } = snapshot()
+      expect(Array.map(MutableRef.get(installed), (span) => span.name)).toEqual(["install"])
+      const cycle = Option.getOrUndefined(Array.findFirst(spans, (span) => span.name === "Jobs.drain"))
       assert.ok(cycle)
-      expect(spans.find((span) => span.name === "Jobs.execute")?.traceId).toBe(cycle.traceId)
 
-      expect(metrics.find((entry) => entry.id === "effect_jobs_claims_total")?.state).toMatchObject({
+      expect(
+        Option.getOrUndefined(Array.findFirst(spans, (span) => span.name === "Jobs.execute"))?.traceId
+      ).toBe(cycle.traceId)
+
+      expect(
+        Option.getOrUndefined(Array.findFirst(metrics, (entry) => entry.id === "effect_jobs_claims_total"))
+          ?.state
+      ).toMatchObject({
         count: 1
       })
     })
@@ -451,28 +512,28 @@ it.effect.each([-1, 1.5, 2, NaN, Infinity])(
         })
       )
 
-      expect(metrics.some((entry) => entry.id === "effect_jobs_recoveries_total")).toBe(false)
+      expect(Array.some(metrics, (entry) => entry.id === "effect_jobs_recoveries_total")).toBe(false)
     })
 )
 
 it.effect("measures elapsed time independently of wall clock rollback", () =>
   Effect.gen(function* () {
-    let wall = 2_000_000_000n
-    let monotonic = 0n
+    const wall = MutableRef.make(2_000_000_000n)
+    const monotonic = MutableRef.make(0n)
 
     const clock: Clock.Clock = {
-      currentTimeMillisUnsafe: () => Number(wall / 1_000_000n),
-      currentTimeMillis: Effect.sync(() => Number(wall / 1_000_000n)),
-      currentTimeNanosUnsafe: () => wall,
-      currentTimeNanos: Effect.sync(() => wall),
-      monotonicTimeNanosUnsafe: () => monotonic,
-      monotonicTimeNanos: Effect.sync(() => monotonic),
+      currentTimeMillisUnsafe: () => Number(MutableRef.get(wall) / 1_000_000n),
+      currentTimeMillis: Effect.sync(() => Number(MutableRef.get(wall) / 1_000_000n)),
+      currentTimeNanosUnsafe: () => MutableRef.get(wall),
+      currentTimeNanos: Effect.sync(() => MutableRef.get(wall)),
+      monotonicTimeNanosUnsafe: () => MutableRef.get(monotonic),
+      monotonicTimeNanos: Effect.sync(() => MutableRef.get(monotonic)),
       sleep: () => Effect.never
     }
 
     const metrics = yield* Effect.sync(() => {
-      wall -= 1_500_000_000n
-      monotonic += 12_500_000n
+      MutableRef.update(wall, (value) => value - 1_500_000_000n)
+      MutableRef.update(monotonic, (value) => value + 12_500_000n)
     }).pipe(
       Telemetry.observe("Jobs.execute"),
       Effect.andThen(Metric.snapshot),
@@ -480,7 +541,11 @@ it.effect("measures elapsed time independently of wall clock rollback", () =>
       Effect.provideService(Metric.MetricRegistry, new Map())
     )
 
-    expect(metrics.find((entry) => entry.id === "effect_jobs_operation_duration_millis")).toMatchObject({
+    expect(
+      Option.getOrUndefined(
+        Array.findFirst(metrics, (entry) => entry.id === "effect_jobs_operation_duration_millis")
+      )
+    ).toMatchObject({
       type: "Histogram",
       attributes: { unit: "ms" },
       state: { count: 1, sum: 12.5 }

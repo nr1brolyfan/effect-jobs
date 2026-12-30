@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest"
-import { Deferred, Effect, Fiber, Layer, Schema, Stream } from "effect"
+import { Array as Arr, Deferred, Effect, Fiber, Layer, Ref, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Job, Jobs, Trigger } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
@@ -13,14 +13,8 @@ const layer = Layer.merge(Jobs.client(catalog), Jobs.Admin.layer).pipe(Layer.pro
 
 const drain = Jobs.drain().pipe(Effect.provide(Jobs.worker(handler)))
 
-const recordingWorker = (inputs: string[]) =>
-  Jobs.worker(
-    Refresh.handle((input) =>
-      Effect.sync(() => {
-        inputs.push(input)
-      })
-    )
-  )
+const recordingWorker = (inputs: Ref.Ref<ReadonlyArray<string>>) =>
+  Jobs.worker(Refresh.handle((input) => Ref.update(inputs, Arr.append(input))))
 
 it.effect("rolls back earlier static triggers when a later cron is invalid", () =>
   Effect.gen(function* () {
@@ -68,17 +62,24 @@ it.effect("updates input and contract version without replaying the same logical
 
 it.effect("reinstalls a removed trigger without cancelling or duplicating a retained occurrence", () =>
   Effect.gen(function* () {
-    const base = { id: "removed", job: Refresh, startsAt: 0, every: 10, overlap: "replace" } as const
+    const base = {
+      id: "removed",
+      job: Refresh,
+      startsAt: 0,
+      every: 10,
+      overlap: "replace"
+    } as const
+
     const trigger = yield* Trigger.upsert({ ...base, input: "original" })
     const store = yield* Jobs.Store
     expect(yield* store.tick([Refresh], 1)).toBe(1)
     yield* trigger.remove
     yield* Trigger.upsert({ ...base, input: "updated" })
-    const inputs: string[] = []
+    const inputs = yield* Ref.make<ReadonlyArray<string>>([])
 
     const once = Jobs.drain().pipe(Effect.provide(recordingWorker(inputs)))
     expect(yield* once).toMatchObject({ triggered: 0, started: 1 })
-    expect(inputs).toEqual(["original"])
+    expect(yield* Ref.get(inputs)).toEqual(["original"])
     expect(yield* trigger.nextRun).toBe(10)
   }).pipe(Effect.provide(layer))
 )
@@ -91,7 +92,12 @@ it.effect("counts retained occurrences even when latest skips their slots on rei
     yield* trigger.remove
     yield* TestClock.adjust(30)
     const worker = Jobs.worker(handler, Trigger.make(base.id, { ...base, missed: "latest" }))
-    expect(yield* Jobs.drain().pipe(Effect.provide(worker))).toMatchObject({ triggered: 0, started: 0 })
+
+    expect(yield* Jobs.drain().pipe(Effect.provide(worker))).toMatchObject({
+      triggered: 0,
+      started: 0
+    })
+
     expect(yield* trigger.nextRun).toBeNull()
     yield* trigger.remove
     yield* Trigger.upsert({ ...base, job: RefreshV2 })
@@ -182,7 +188,7 @@ it.effect("replaces a queued successor while the running owner still holds its l
     expect(yield* once).toMatchObject({ triggered: 1, started: 0 })
     const admin = yield* Jobs.Admin
     const rows = yield* Stream.runCollect(admin.runs())
-    expect(rows.map((row) => row._tag)).toEqual(["CancelRequested", "Cancelled", "Queued"])
+    expect(Arr.map(rows, (row) => row._tag)).toEqual(["CancelRequested", "Cancelled", "Queued"])
     yield* Fiber.interrupt(owner)
   }).pipe(Effect.provide(layer))
 )
@@ -192,12 +198,19 @@ it.effect("executes only the replacement while draining a backlog in bounded pag
     const storage = yield* Jobs.Store
     const admin = yield* Jobs.Admin
     const base = { id: "backlog", job: Refresh, startsAt: 0, every: 10 }
-    const trigger = yield* Trigger.upsert({ ...base, input: "old", overlap: "allow", missed: "catch-up" })
+
+    const trigger = yield* Trigger.upsert({
+      ...base,
+      input: "old",
+      overlap: "allow",
+      missed: "catch-up"
+    })
+
     yield* TestClock.adjust(40)
     expect(yield* storage.tick([Refresh], 5)).toBe(5)
     yield* Trigger.upsert({ ...base, input: "new", overlap: "replace" })
     yield* TestClock.adjust(10)
-    const inputs: string[] = []
+    const inputs = yield* Ref.make<ReadonlyArray<string>>([])
 
     const once = Jobs.drain({ limit: 1 }).pipe(Effect.provide(recordingWorker(inputs)))
     expect(yield* once).toMatchObject({ triggered: 0, started: 0 })
@@ -208,7 +221,7 @@ it.effect("executes only the replacement while draining a backlog in bounded pag
     expect(yield* once).toMatchObject({ triggered: 1, started: 1, settled: 1 })
     expect(yield* trigger.nextRun).toBe(60)
     expect(yield* Stream.runCollect(admin.runs({ status: "Cancelled" }))).toHaveLength(5)
-    expect(inputs).toEqual(["new"])
+    expect(yield* Ref.get(inputs)).toEqual(["new"])
   }).pipe(Effect.provide(layer))
 )
 
@@ -216,24 +229,37 @@ it.effect("finishes an admitted replacement even when a later occurrence becomes
   Effect.gen(function* () {
     const storage = yield* Jobs.Store
     const base = { id: "moving", job: Refresh, startsAt: 0, every: 10 }
-    const trigger = yield* Trigger.upsert({ ...base, input: "old", overlap: "allow", missed: "catch-up" })
+
+    const trigger = yield* Trigger.upsert({
+      ...base,
+      input: "old",
+      overlap: "allow",
+      missed: "catch-up"
+    })
+
     yield* TestClock.adjust(20)
     expect(yield* storage.tick([Refresh], 3)).toBe(3)
     yield* Trigger.upsert({ ...base, input: "new", overlap: "replace", missed: "skip" })
     yield* TestClock.adjust(10)
-    const inputs: string[] = []
+    const inputs = yield* Ref.make<ReadonlyArray<string>>([])
     const once = Jobs.drain({ limit: 1 }).pipe(Effect.provide(recordingWorker(inputs)))
     expect(yield* once).toMatchObject({ triggered: 0, started: 0 })
     yield* TestClock.adjust(10)
     expect(yield* once).toMatchObject({ triggered: 1, started: 1 })
-    expect(inputs).toEqual(["new"])
+    expect(yield* Ref.get(inputs)).toEqual(["new"])
     expect(yield* trigger.nextRun).toBe(40)
   }).pipe(Effect.provide(layer))
 )
 
 it.effect("installs a schedule once, respects pause through restarts, and keeps independent history", () =>
   Effect.gen(function* () {
-    const hourly = Trigger.make("reports", { job: Refresh, input: "reports", every: "1 hour", limit: 2 })
+    const hourly = Trigger.make("reports", {
+      job: Refresh,
+      input: "reports",
+      every: "1 hour",
+      limit: 2
+    })
+
     const invoke = Jobs.drain().pipe(Effect.provide(Jobs.worker(handler, hourly)))
     const trigger = Trigger.get("reports")
     expect((yield* invoke).nextWakeUp).toBe(3_600_000)
@@ -251,7 +277,7 @@ it.effect("installs a schedule once, respects pause through restarts, and keeps 
     expect((yield* Effect.flip(trigger.nextRun))._tag).toBe("NotFound")
     const admin = yield* Jobs.Admin
     const rows = yield* Stream.runCollect(admin.runs())
-    expect(rows.map((row) => row.triggerId)).toEqual(["reports", "reports"])
+    expect(Arr.map(rows, (row) => row.triggerId)).toEqual(["reports", "reports"])
     expect(rows[0]?.id).not.toBe(rows[1]?.id)
   }).pipe(Effect.provide(layer))
 )
@@ -259,7 +285,14 @@ it.effect("installs a schedule once, respects pause through restarts, and keeps 
 it.effect("bounds catch-up by the invocation batch and skips a missed occurrence when requested", () =>
   Effect.gen(function* () {
     const base = { job: Refresh, input: "a", every: 10 }
-    const catchUp = yield* Trigger.upsert({ ...base, id: "catch", overlap: "allow", missed: "catch-up" })
+
+    const catchUp = yield* Trigger.upsert({
+      ...base,
+      id: "catch",
+      overlap: "allow",
+      missed: "catch-up"
+    })
+
     yield* TestClock.adjust(55)
     const short = Jobs.drain({ limit: 2 }).pipe(Effect.provide(Jobs.worker(handler)))
     expect((yield* short).triggered).toBe(2)
@@ -300,9 +333,14 @@ it.effect("serializes trigger runs in queue mode and skips or replaces pending r
     const admin = yield* Jobs.Admin
     yield* admin.pause("default", { key: "hold", actor: "on-call", reason: "maintenance" })
 
-    for (const overlap of ["queue", "replace", "skip"] as const) {
-      yield* Trigger.upsert({ id: overlap, job: Refresh, input: "a", every: 10, overlap })
-    }
+    yield* Effect.forEach(
+      ["queue", "replace", "skip"] as const,
+      (overlap) =>
+        Effect.gen(function* () {
+          yield* Trigger.upsert({ id: overlap, job: Refresh, input: "a", every: 10, overlap })
+        }),
+      { discard: true }
+    )
 
     yield* TestClock.adjust(10)
     expect((yield* drain).triggered).toBe(3)
@@ -310,12 +348,14 @@ it.effect("serializes trigger runs in queue mode and skips or replaces pending r
     expect((yield* drain).triggered).toBe(2)
     const pending = yield* Stream.runCollect(admin.runs())
 
-    expect(pending.filter((row) => row.triggerId === "replace").map((row) => row._tag)).toEqual([
-      "Cancelled",
-      "Queued"
-    ])
+    expect(
+      Arr.map(
+        Arr.filter(pending, (row) => row.triggerId === "replace"),
+        (row) => row._tag
+      )
+    ).toEqual(["Cancelled", "Queued"])
 
-    expect(pending.filter((row) => row.triggerId === "queue")).toHaveLength(2)
+    expect(Arr.filter(pending, (row) => row.triggerId === "queue")).toHaveLength(2)
     yield* admin.resume("default", { key: "release", actor: "on-call", reason: "restored" })
     expect((yield* drain).started).toBe(4)
   }).pipe(Effect.provide(layer))

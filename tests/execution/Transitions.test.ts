@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest"
-import { Clock, Effect, Layer, Result, Schema, Stream } from "effect"
+import { Array, Boolean, Clock, Effect, Layer, Match, Result, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Job, Jobs } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
@@ -11,6 +11,16 @@ const layer = Layer.mergeAll(
   Jobs.Admin.layer,
   Jobs.worker(Work.handle(() => Effect.void))
 ).pipe(Layer.provide(TestJobs.layer))
+
+interface Model {
+  readonly state: "Queued" | "Scheduled" | "Paused" | "Cancelled" | "Succeeded"
+  readonly now: number
+  readonly availableAt: number
+  readonly actions: ReadonlyArray<string>
+}
+
+const eligibleState = (availableAt: number, now: number): Model["state"] =>
+  Boolean.match(availableAt > now, { onTrue: () => "Scheduled" as const, onFalse: () => "Queued" as const })
 
 const commands = Schema.Array(
   Schema.Literals(["pause", "resume", "later", "now", "advance", "drain", "cancel"])
@@ -24,102 +34,105 @@ it.effect.prop(
       const admin = yield* Jobs.Admin
       const submit = Work.submit(undefined, { key: "once" })
       const run = yield* submit
-      let state: "Queued" | "Scheduled" | "Paused" | "Cancelled" | "Succeeded" = "Queued"
-      let now = yield* Clock.currentTimeMillis
-      let availableAt = now
-      const actions = ["Submitted"]
+      const start = yield* Clock.currentTimeMillis
 
-      for (const step of steps) {
-        const terminal = state === "Cancelled" || state === "Succeeded"
+      const { actions } = yield* Effect.reduce(
+        steps,
+        (): Model => ({ state: "Queued", now: start, availableAt: start, actions: ["Submitted"] }),
+        (model, step) =>
+          Effect.gen(function* () {
+            const { state, now, availableAt } = model
+            const terminal = state === "Cancelled" || state === "Succeeded"
 
-        switch (step) {
-          case "pause":
-            if (terminal) {
-              expect(yield* Effect.flip(run.pause)).toMatchObject({ reason: "state" })
-            } else {
-              yield* run.pause
+            const record = (state: Model["state"], ...events: ReadonlyArray<string>): Model => ({
+              ...model,
+              state,
+              actions: [...model.actions, ...events]
+            })
 
-              if (state !== "Paused") {
-                state = "Paused"
-                actions.push("Paused")
-              }
+            const command = <A, E, R>(operation: Effect.Effect<A, E, R>, refused: boolean, next: Model) =>
+              Boolean.match(refused, {
+                onTrue: () =>
+                  Effect.map(Effect.flip(operation), (error) => {
+                    expect(error).toMatchObject({ reason: "state" })
+
+                    return model
+                  }),
+                onFalse: () => Effect.as(operation, next)
+              })
+
+            const reschedule = (delay: number) => {
+              const at = now + delay
+
+              const target = Boolean.match(state === "Paused", {
+                onTrue: () => "Paused" as const,
+                onFalse: () => eligibleState(at, now)
+              })
+
+              return command(run.reschedule({ delay }), terminal, {
+                ...record(target, "Rescheduled"),
+                availableAt: at
+              })
             }
 
-            break
-          case "resume":
-            if (state === "Paused") {
-              yield* run.resume
-              state = availableAt > now ? "Scheduled" : "Queued"
-              actions.push("Resumed")
-            } else {
-              expect(yield* Effect.flip(run.resume)).toMatchObject({ reason: "state" })
-            }
+            const next = yield* Match.value(step).pipe(
+              Match.when("pause", () =>
+                command(
+                  run.pause,
+                  terminal,
+                  Boolean.match(state === "Paused", {
+                    onTrue: () => model,
+                    onFalse: () => record("Paused", "Paused")
+                  })
+                )
+              ),
+              Match.when("resume", () =>
+                command(run.resume, state !== "Paused", record(eligibleState(availableAt, now), "Resumed"))
+              ),
+              Match.when("cancel", () =>
+                Effect.as(
+                  run.cancel,
+                  Boolean.match(terminal, {
+                    onTrue: () => model,
+                    onFalse: () => record("Cancelled", "Cancelled")
+                  })
+                )
+              ),
+              Match.when("later", () => reschedule(5)),
+              Match.when("now", () => reschedule(0)),
+              Match.when("advance", () => Effect.as(TestClock.adjust(5), { ...model, now: now + 5 })),
+              Match.when("drain", () =>
+                Effect.gen(function* () {
+                  const ready = !terminal && state !== "Paused" && availableAt <= now
+                  const count = Number(ready)
+                  expect(yield* Jobs.drain()).toMatchObject({ started: count, settled: count })
 
-            break
-          case "cancel":
-            yield* run.cancel
+                  return Boolean.match(ready, {
+                    onTrue: () => record("Succeeded", "Claimed", "Settled"),
+                    onFalse: () => model
+                  })
+                })
+              ),
+              Match.exhaustive
+            )
 
-            if (!terminal) {
-              state = "Cancelled"
-              actions.push("Cancelled")
-            }
+            expect((yield* submit).id).toBe(run.id)
 
-            break
-          case "later":
+            expect(yield* run.status).toMatchObject({
+              _tag: next.state,
+              revision: next.actions.length,
+              attempt: Number(next.state === "Succeeded"),
+              leaseUntil: null,
+              availableAt: next.availableAt
+            })
 
-          case "now": {
-            const delay = step === "later" ? 5 : 0
-            const change = run.reschedule({ delay })
-
-            if (terminal) {
-              expect(yield* Effect.flip(change)).toMatchObject({ reason: "state" })
-            } else {
-              yield* change
-              availableAt = now + delay
-
-              if (state !== "Paused") {
-                state = delay ? "Scheduled" : "Queued"
-              }
-
-              actions.push("Rescheduled")
-            }
-
-            break
-          }
-
-          case "advance":
-            yield* TestClock.adjust(5)
-            now += 5
-            break
-
-          case "drain": {
-            const ready = !terminal && state !== "Paused" && availableAt <= now
-            const count = ready ? 1 : 0
-            expect(yield* Jobs.drain()).toMatchObject({ started: count, settled: count })
-
-            if (ready) {
-              state = "Succeeded"
-              actions.push("Claimed", "Settled")
-            }
-
-            break
-          }
-        }
-
-        expect((yield* submit).id).toBe(run.id)
-
-        expect(yield* run.status).toMatchObject({
-          _tag: state,
-          revision: actions.length,
-          attempt: state === "Succeeded" ? 1 : 0,
-          leaseUntil: null,
-          availableAt
-        })
-      }
+            return next
+          })
+      )
 
       const events = yield* Stream.runCollect(admin.events(run.id))
-      expect(events.map((event) => event.action)).toEqual(actions)
-      expect(events.map((event) => event.cursor)).toEqual(actions.map((_, i) => i + 1))
+      expect(Array.map(events, (event) => event.action)).toEqual(actions)
+      expect(Array.map(events, (event) => event.cursor)).toEqual(Array.map(actions, (_, i) => i + 1))
     }).pipe(Effect.provide(layer)),
   { arbitrary: { runs: 80, seed: 715 } }
 )
@@ -136,35 +149,36 @@ it.effect.prop(
       const admin = yield* Jobs.Admin
       const run = yield* Work.submit()
 
-      const changes = commands.map((action, index) => {
+      const changes = Array.map(commands, (action, index) => {
         const audit = { key: `request-${index}`, actor: "ops", reason: "maintenance", revision: 1 }
 
-        switch (action) {
-          case "pause":
-            return admin.pauseRun(run.id, audit)
-          case "cancel":
-            return admin.cancel(run.id, audit)
-          case "schedule":
-            return admin.reschedule(run.id, { delay: index + 1 }, audit)
-        }
+        return Match.value(action).pipe(
+          Match.when("pause", () => admin.pauseRun(run.id, audit)),
+          Match.when("cancel", () => admin.cancel(run.id, audit)),
+          Match.when("schedule", () => admin.reschedule(run.id, { delay: index + 1 }, audit)),
+          Match.exhaustive
+        )
       })
 
       const race = Effect.forEach(changes, Effect.result, { concurrency })
       const outcomes = yield* race
       const winner = yield* run.status
       expect(winner.revision).toBe(2)
-      expect(outcomes.filter(Result.isSuccess).map((outcome) => outcome.success)).toEqual([winner])
 
-      for (const refusal of outcomes.filter(Result.isFailure)) {
+      expect(Array.map(Array.filter(outcomes, Result.isSuccess), (outcome) => outcome.success)).toEqual([
+        winner
+      ])
+
+      Array.forEach(Array.filter(outcomes, Result.isFailure), (refusal) => {
         expect(refusal.failure).toMatchObject({ _tag: "Conflict", reason: "revision" })
-      }
+      })
 
       const final = yield* run.cancel
       expect(yield* race).toEqual(outcomes)
       expect(yield* run.status).toEqual(final)
       const receipts = yield* Stream.runCollect(admin.history(run.id))
       expect(receipts).toHaveLength(commands.length)
-      expect(receipts.filter((entry) => entry.outcome === "Applied")).toHaveLength(1)
+      expect(Array.filter(receipts, (entry) => entry.outcome === "Applied")).toHaveLength(1)
     }).pipe(Effect.provide(layer)),
   { arbitrary: { runs: 40, seed: 716 } }
 )

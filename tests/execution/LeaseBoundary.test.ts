@@ -1,5 +1,5 @@
 import { expect, it, vi } from "@effect/vitest"
-import { Deferred, Effect, Fiber, Layer, Option, Schema, SchemaGetter } from "effect"
+import { Deferred, Effect, Fiber, Layer, Match, Option, Ref, Schema, SchemaGetter } from "effect"
 import { Job, Jobs } from "../../src/index.js"
 import * as Engine from "../../src/storage/Engine.js"
 import * as Memory from "../../src/storage/Memory.js"
@@ -7,20 +7,19 @@ import * as Memory from "../../src/storage/Memory.js"
 // Advance storage time independently of the worker's heartbeat timer.
 const fixture = Effect.gen(function* () {
   const { client, queries } = yield* Memory.make
-  let now = 0
-  const clock = Effect.sync(() => now)
+  const now = yield* Ref.make(0)
 
   const storage = Engine.make({
     client,
     queries: {
       ...queries,
-      now: clock,
+      now: Ref.get(now),
       meter: Effect.fnUntraced(function* (initial) {
         const meter = yield* queries.meter(initial)
 
-        if (initial.algorithm === "fixed-window") {
-          now += 200
-        }
+        yield* Ref.update(now, (time) => time + 200).pipe(
+          Effect.when(Effect.succeed(initial.algorithm === "fixed-window"))
+        )
 
         return meter
       })
@@ -29,9 +28,7 @@ const fixture = Effect.gen(function* () {
 
   return {
     layer: Layer.succeed(Jobs.Store, storage),
-    advance: (at: number) => {
-      now = at
-    }
+    advance: (at: number) => Ref.set(now, at)
   }
 })
 
@@ -63,7 +60,12 @@ it.effect("samples time after all meter locks and skips elapsed deadlines withou
   })
 )
 
-it.effect.each(["Expired", "Paused", "Cancelled", "Lost"])("checks for %s after decoding", (outcome) =>
+it.effect.each([
+  ["Expired", { deadline: 500 }, 1, "Expired"],
+  ["Paused", {}, 1, "Paused"],
+  ["Cancelled", {}, 1, "Cancelled"],
+  ["Lost", {}, 0, "Running"]
+] as const)("checks for %s after decoding", ([outcome, options, settled, status]) =>
   Effect.gen(function* () {
     const { layer, advance } = yield* fixture
     const decoding = yield* Deferred.make<void>()
@@ -74,10 +76,10 @@ it.effect.each(["Expired", "Paused", "Cancelled", "Lost"])("checks for %s after 
       Schema.decodeTo(Schema.String, {
         decode: SchemaGetter.transformEffect(
           Effect.fnUntraced(function* (value: string) {
-            if (Option.isSome(yield* Effect.serviceOption(Job.Current))) {
-              yield* Deferred.succeed(decoding, undefined)
-              yield* Deferred.await(resume)
-            }
+            yield* Deferred.succeed(decoding, undefined).pipe(
+              Effect.andThen(Deferred.await(resume)),
+              Effect.when(Effect.serviceOption(Job.Current).pipe(Effect.map(Option.isSome)))
+            )
 
             return value
           })
@@ -89,25 +91,21 @@ it.effect.each(["Expired", "Paused", "Cancelled", "Lost"])("checks for %s after 
     const Work = Job.make("SlowDecode", { input })
 
     yield* Effect.gen(function* () {
-      const handle = yield* Work.submit("input", outcome === "Expired" ? { deadline: 500 } : {})
+      const handle = yield* Work.submit("input", options)
       const drain = yield* Effect.forkChild(Jobs.drain({ limit: 1 }))
       yield* Deferred.await(decoding)
 
-      if (outcome === "Paused") {
-        yield* handle.pause
-      }
-
-      if (outcome === "Cancelled") {
-        yield* handle.cancel
-      }
-
-      if (outcome === "Expired" || outcome === "Lost") {
-        advance(outcome === "Expired" ? 500 : 60_000)
-      }
+      yield* Match.value(outcome).pipe(
+        Match.when("Paused", () => handle.pause),
+        Match.when("Cancelled", () => handle.cancel),
+        Match.when("Expired", () => advance(500)),
+        Match.when("Lost", () => advance(60_000)),
+        Match.exhaustive
+      )
 
       yield* Deferred.succeed(resume, undefined)
-      expect(yield* Fiber.join(drain)).toMatchObject({ started: 1, settled: outcome === "Lost" ? 0 : 1 })
-      expect((yield* handle.status)._tag).toBe(outcome === "Lost" ? "Running" : outcome)
+      expect(yield* Fiber.join(drain)).toMatchObject({ started: 1, settled })
+      expect((yield* handle.status)._tag).toBe(status)
       expect(invoke).not.toHaveBeenCalled()
     }).pipe(
       Effect.provide(

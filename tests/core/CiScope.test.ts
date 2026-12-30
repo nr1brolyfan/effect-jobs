@@ -1,3 +1,4 @@
+import { Array } from "effect"
 import { expect, test } from "vitest"
 import { scope } from "../../scripts/CiScope.js"
 
@@ -10,19 +11,25 @@ const complete = {
 test("unknown, shared, empty and toolchain changes cannot narrow the PR checks", () => {
   expect(scope([])).toEqual(complete)
 
-  for (const path of [
-    "src/core/Job.ts",
-    "src/storage/Claims.ts",
-    "src/drizzle/Wire.ts",
-    "bun.lock",
-    ".github/workflows/ci.yml",
-    "packages/playground-contracts/src/Jobs.ts",
-    "new/file"
-  ]) {
-    expect(scope(["README.md", path])).toEqual(complete)
-  }
+  Array.forEach(
+    [
+      "src/core/Job.ts",
+      "src/storage/Claims.ts",
+      "src/drizzle/Wire.ts",
+      "bun.lock",
+      ".github/workflows/ci.yml",
+      "packages/playground-contracts/src/Jobs.ts",
+      "new/file"
+    ],
+    (path) => {
+      expect(scope(["README.md", path])).toEqual(complete)
+    }
+  )
 
-  expect(scope(["README.md"], true)).toEqual({ ...complete, suites: [...complete.suites, "lifecycle"] })
+  expect(scope(["README.md"], true)).toEqual({
+    ...complete,
+    suites: [...complete.suites, "lifecycle"]
+  })
 })
 
 test("combine isolated changes, including deleted paths and the guide shared with dashboard tests", () => {

@@ -1,5 +1,4 @@
-import assert from "node:assert/strict"
-import { it } from "@effect/vitest"
+import { assert, expect, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
 import { Jobs } from "effect-jobs"
 import * as TestJobs from "effect-jobs/testing"
@@ -15,13 +14,13 @@ it.effect("replays report cancellation with the operator's original revision", (
     const { revision } = yield* admin.inspect(id)
     const change = { key: "cancel-west", actor: "operator", reason: "withdrawn", revision }
     const cancelled = yield* cancelReport(id, change)
-    assert.equal(cancelled._tag, "Cancelled")
+    assert.strictEqual(cancelled._tag, "Cancelled")
     assert.ok(cancelled.revision > revision)
-    assert.deepEqual(yield* cancelReport(id, change), cancelled)
-    assert.equal((yield* admin.receipt(change.key))?.request.revision, revision)
+    expect(yield* cancelReport(id, change)).toStrictEqual(cancelled)
+    assert.strictEqual((yield* admin.receipt(change.key))?.request.revision, revision)
 
     const changed = yield* Effect.flip(cancelReport(id, { ...change, revision: cancelled.revision }))
-    assert.equal(changed._tag, "Conflict")
+    assert.strictEqual(changed._tag, "Conflict")
   }).pipe(Effect.provide(Layer.merge(Client, Jobs.Admin.layer).pipe(Layer.provide(TestJobs.layer))))
 )
 
@@ -43,7 +42,7 @@ it.live("each installation owns its keys and worker", () =>
       Effect.timeout("5 seconds")
     )
 
-    assert.deepEqual(receipts, ["Receipt for a", "Receipt for b"])
+    expect(receipts).toStrictEqual(["Receipt for a", "Receipt for b"])
   })
 )
 

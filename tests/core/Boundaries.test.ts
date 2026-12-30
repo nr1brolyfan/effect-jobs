@@ -1,23 +1,41 @@
 import { expect, it } from "@effect/vitest"
-import { Cause, Duration, Effect, Layer, Schema, Stream } from "effect"
+import { Array, Cause, Duration, Effect, Layer, Match, Schema, Stream, String } from "effect"
 import { TestClock } from "effect/testing"
 import { Job, Jobs, Retry } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
 
+const stringify = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 const Work = Job.make("Work", { input: Schema.String })
 const live = Jobs.client(Work).pipe(Layer.provideMerge(TestJobs.layer))
 
 it.effect("keeps opaque keys distinct and resolves simultaneous conflicting writers to one input", () =>
   Effect.gen(function* () {
-    const keys = ["a", "A", " a", "a ", "é", "e\u0301", "a@1:b", "a:b@1", "__proto__", "x".repeat(256)]
-    const handles = yield* Effect.forEach(keys, (key) => Work.submit("same", { key }))
-    expect(new Set(handles.map((handle) => handle.id)).size).toBe(keys.length)
+    const keys = [
+      "a",
+      "A",
+      " a",
+      "a ",
+      "é",
+      "e\u0301",
+      "a@1:b",
+      "a:b@1",
+      "__proto__",
+      String.repeat("x", 256)
+    ]
 
-    for (const key of ["", "PRIVATE\0key", "x".repeat(257)]) {
-      const error = yield* Effect.flip(Work.submit("same", { key }))
-      expect(error).toMatchObject({ _tag: "Invalid", field: "key" })
-      expect(JSON.stringify(error)).not.toContain("PRIVATE")
-    }
+    const handles = yield* Effect.forEach(keys, (key) => Work.submit("same", { key }))
+    expect(new Set(Array.map(handles, (handle) => handle.id)).size).toBe(keys.length)
+
+    yield* Effect.forEach(
+      ["", "PRIVATE\0key", String.repeat("x", 257)],
+      (key) =>
+        Effect.gen(function* () {
+          const error = yield* Effect.flip(Work.submit("same", { key }))
+          expect(error).toMatchObject({ _tag: "Invalid", field: "key" })
+          expect(yield* stringify(error)).not.toContain("PRIVATE")
+        }),
+      { discard: true }
+    )
 
     const submit = (value: string) => Work.submit(value, { key: "shared" })
 
@@ -25,17 +43,16 @@ it.effect("keeps opaque keys distinct and resolves simultaneous conflicting writ
       concurrency: "unbounded"
     })
 
-    const winner = results.flatMap((result) => (result._tag === "Success" ? [result.success.id] : []))
+    const [successes, failures] = Array.separate(results)
+    const winner = Array.map(successes, (handle) => handle.id)
     expect(winner).toHaveLength(2)
     expect(winner[0]).toBe(winner[1])
     expect(results[0]?._tag).toBe(results[2]?._tag)
     expect(results[1]?._tag).toBe(results[3]?._tag)
 
-    for (const result of results) {
-      if (result._tag === "Failure") {
-        expect(result.failure).toMatchObject({ _tag: "Conflict", reason: "key" })
-      }
-    }
+    Array.forEach(failures, (failure) => {
+      expect(failure).toMatchObject({ _tag: "Conflict", reason: "key" })
+    })
   }).pipe(Effect.provide(live))
 )
 
@@ -44,15 +61,31 @@ it.effect("validates the name and version at client installation, including the 
     const install = (name: string, version: number) =>
       Effect.void.pipe(Effect.provide(Jobs.client(Job.make(name, { version }))))
 
-    yield* install("A".repeat(128), 2_147_483_647)
+    yield* install(String.repeat("A", 128), 2_147_483_647)
 
-    for (const name of ["", "1job", "a@2", "A".repeat(129)]) {
-      expect(yield* Effect.flip(install(name, 1))).toMatchObject({ _tag: "Invalid", field: "job" })
-    }
+    yield* Effect.forEach(
+      ["", "1job", "a@2", String.repeat("A", 129)],
+      (name) =>
+        Effect.gen(function* () {
+          expect(yield* Effect.flip(install(name, 1))).toMatchObject({
+            _tag: "Invalid",
+            field: "job"
+          })
+        }),
+      { discard: true }
+    )
 
-    for (const version of [0, 1.5, 2_147_483_648, Infinity]) {
-      expect(yield* Effect.flip(install("A", version))).toMatchObject({ _tag: "Invalid", field: "job" })
-    }
+    yield* Effect.forEach(
+      [0, 1.5, 2_147_483_648, Infinity],
+      (version) =>
+        Effect.gen(function* () {
+          expect(yield* Effect.flip(install("A", version))).toMatchObject({
+            _tag: "Invalid",
+            field: "job"
+          })
+        }),
+      { discard: true }
+    )
   }).pipe(Effect.provide(TestJobs.layer))
 )
 
@@ -60,58 +93,82 @@ it.effect("enforces UTF-8 metadata size, signed priorities, and the maximum stor
   Effect.gen(function* () {
     const maximum = 253_402_300_799_999
     // Eight bytes for {"x":""}, plus 4,088 bytes of UTF-8.
-    const x = "é".repeat(2044)
-    const last = yield* Work.submit("a", { metadata: { x }, priority: 2_147_483_647, at: maximum })
+    const x = String.repeat("é", 2044)
+
+    const last = yield* Work.submit("a", {
+      metadata: { x },
+      priority: 2_147_483_647,
+      at: maximum
+    })
+
     expect(yield* last.status).toMatchObject({ availableAt: maximum, priority: 2_147_483_647 })
     const first = yield* Work.submit("b", { priority: -2_147_483_648, at: 0 })
     expect(yield* first.status).toMatchObject({ availableAt: 0, priority: -2_147_483_648 })
     yield* TestClock.adjust(1)
 
-    for (const options of [
-      { metadata: { x: x + "a" } },
-      { priority: 2_147_483_648 },
-      { priority: -2_147_483_649 },
-      { at: maximum + 1 },
-      { at: -1 },
-      { delay: maximum },
-      { delay: Duration.infinity }
-    ]) {
-      expect((yield* Effect.flip(Work.submit("invalid", options)))._tag).toBe("Invalid")
-    }
+    yield* Effect.forEach(
+      [
+        { metadata: { x: x + "a" } },
+        { priority: 2_147_483_648 },
+        { priority: -2_147_483_649 },
+        { at: maximum + 1 },
+        { at: -1 },
+        { delay: maximum },
+        { delay: Duration.infinity }
+      ],
+      (options) =>
+        Effect.gen(function* () {
+          expect((yield* Effect.flip(Work.submit("invalid", options)))._tag).toBe("Invalid")
+        }),
+      { discard: true }
+    )
 
     expect(yield* (yield* Jobs.Store).pendingRoutes([Work], 10)).toHaveLength(2)
   }).pipe(Effect.provide(live))
 )
 
 it.effect("distinguishes mixed failures from retryable domain failures and bounds output diagnostics", () => {
-  const task = Job.make("Task", { input: Schema.String, success: Schema.String, error: Schema.String })
-  const privateValue = "PRIVATE".repeat(10_000)
+  const task = Job.make("Task", {
+    input: Schema.String,
+    success: Schema.String,
+    error: Schema.String
+  })
+
+  const privateValue = String.repeat("PRIVATE", 10_000)
   const mixed = Cause.fromReasons([...Cause.fail("rejected").reasons, ...Cause.die(privateValue).reasons])
 
   const handler = task.handle(
-    (input) => {
-      if (input === "mixed") {
-        return Effect.failCause(mixed)
-      }
-
-      return input === "success" ? Effect.succeed(privateValue) : Effect.fail(privateValue)
-    },
+    (input) =>
+      Match.value(input).pipe(
+        Match.when("mixed", () => Effect.failCause(mixed)),
+        Match.when("success", () => Effect.succeed(privateValue)),
+        Match.orElse(() => Effect.fail(privateValue))
+      ),
     { retry: Retry.immediate({ attempts: 3 }) }
   )
 
   const services = Layer.merge(Jobs.client(task), Jobs.worker(handler)).pipe(Layer.provide(TestJobs.layer))
 
   return Effect.gen(function* () {
-    for (const input of ["mixed", "success", "failure"]) {
-      const handle = yield* task.submit(input)
-      expect(yield* Jobs.drain()).toMatchObject({ started: 1, settled: 1 })
+    yield* Effect.forEach(
+      [
+        ["mixed", "Defected"],
+        ["success", "InvalidData"],
+        ["failure", "InvalidData"]
+      ] as const,
+      ([input, reason]) =>
+        Effect.gen(function* () {
+          const handle = yield* task.submit(input)
+          expect(yield* Jobs.drain()).toMatchObject({ started: 1, settled: 1 })
 
-      expect(yield* Effect.flip(handle.await)).toMatchObject({
-        _tag: "RunFailed",
-        reason: input === "mixed" ? "Defected" : "InvalidData"
-      })
+          expect(yield* Effect.flip(handle.await)).toMatchObject({
+            _tag: "RunFailed",
+            reason
+          })
 
-      expect(JSON.stringify(yield* Stream.runCollect(handle.events))).not.toContain("PRIVATE")
-    }
+          expect(yield* stringify(yield* Stream.runCollect(handle.events))).not.toContain("PRIVATE")
+        }),
+      { discard: true }
+    )
   }).pipe(Effect.provide(services))
 })

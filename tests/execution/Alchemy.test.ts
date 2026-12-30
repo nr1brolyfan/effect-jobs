@@ -9,7 +9,20 @@ import {
   type CallbackStatus
 } from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import { Clock, Context, Deferred, Effect, Exit, Fiber, Layer, Schema, type Scope } from "effect"
+import {
+  Boolean,
+  Clock,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Match,
+  MutableRef,
+  Schema,
+  type Scope
+} from "effect"
 import { TestClock } from "effect/testing"
 import { coordinator } from "../../src/Alchemy.js"
 import { Job, Jobs } from "../../src/index.js"
@@ -56,7 +69,10 @@ const scheduler = () => {
             pending.set(id, {
               name,
               scheduledAt: at,
-              runAt: inherited ? Math.max(at, now + 2_000) : at,
+              runAt: Boolean.match(!!inherited, {
+                onTrue: () => Math.max(at, now + 2_000),
+                onFalse: () => at
+              }),
               recurrence,
               progress: options.progress,
               run: Effect.scoped(handler(options.payload)).pipe(Effect.provide(context))
@@ -73,11 +89,10 @@ const scheduler = () => {
     })
 
   const fire = Effect.fnUntraced(function* (id: string = "drain") {
-    const alarm = pending.get(id)
-
-    if (!alarm) {
-      return yield* Effect.die(`Missing ${id} alarm`)
-    }
+    const alarm = yield* Match.value(pending.get(id)).pipe(
+      Match.when(undefined, () => Effect.die(`Missing ${id} alarm`)),
+      Match.orElse((found) => Effect.succeed(found))
+    )
 
     yield* TestClock.setTime(alarm.runAt)
 
@@ -89,18 +104,23 @@ const scheduler = () => {
       Effect.exit
     )
 
-    if (pending.get(id) !== alarm) {
-      return
-    }
-
-    if (Exit.isFailure(exit)) {
-      pending.set(id, { ...alarm, runAt: alarm.runAt + 2_000 })
-    } else if (alarm.recurrence) {
-      const next = yield* nextCallbackRun(alarm.name, alarm.recurrence, alarm.scheduledAt, alarm.runAt)
-      pending.set(id, { ...alarm, scheduledAt: next, runAt: next })
-    } else {
-      pending.delete(id)
-    }
+    yield* Match.value(alarm.recurrence).pipe(
+      Match.when(
+        () => pending.get(id) !== alarm,
+        () => Effect.void
+      ),
+      Match.when(
+        () => Exit.isFailure(exit),
+        () => Effect.sync(() => void pending.set(id, { ...alarm, runAt: alarm.runAt + 2_000 }))
+      ),
+      Match.when(undefined, () => Effect.sync(() => void pending.delete(id))),
+      Match.orElse((recurrence) =>
+        Effect.map(
+          nextCallbackRun(alarm.name, recurrence, alarm.scheduledAt, alarm.runAt),
+          (next) => void pending.set(id, { ...alarm, scheduledAt: next, runAt: next })
+        )
+      )
+    )
   })
 
   return { make, fire, next: (id = "drain") => pending.get(id)?.runAt }
@@ -118,7 +138,10 @@ it.effect("uses the relative storage wait for a future run and cooldown only for
         Effect.map(worker.drain(options), (report) => ({
           ...report,
           observedAt: report.observedAt + 60_000,
-          nextWakeUp: report.nextWakeUp === null ? null : report.nextWakeUp + 60_000
+          nextWakeUp: Match.value(report.nextWakeUp).pipe(
+            Match.when(null, () => null),
+            Match.orElse((at) => at + 60_000)
+          )
         }))
     })
 
@@ -146,17 +169,14 @@ it.effect("uses the relative storage wait for a future run and cooldown only for
 const setup = Effect.fnUntraced(function* (repairInterval: number, failFirst: boolean = false) {
   const alarms = scheduler()
   const worker = yield* Jobs.Worker
-  let outage = failFirst
+  const outage = MutableRef.make(failFirst)
 
-  const installation = Layer.suspend(() => {
-    if (!outage) {
-      return Layer.succeed(Jobs.Worker, worker)
-    }
-
-    outage = false
-
-    return Layer.effect(Jobs.Worker, Effect.fail("database unavailable"))
-  })
+  const installation = Layer.suspend(() =>
+    Boolean.match(MutableRef.getAndSet(outage, false), {
+      onFalse: () => Layer.succeed(Jobs.Worker, worker),
+      onTrue: () => Layer.effect(Jobs.Worker, Effect.fail("database unavailable"))
+    })
+  )
 
   const host = yield* coordinator("remote", installation, { repairInterval }).pipe(
     Effect.provideService(Callbacks, alarms)

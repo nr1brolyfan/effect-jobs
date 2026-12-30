@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest"
-import { Context, Effect, Layer, Schema } from "effect"
+import { Array, Context, Effect, Layer, Ref, Schema } from "effect"
 
 it.effect("provides an Effect 4 service through a Layer", () =>
   Effect.gen(function* () {
@@ -37,15 +37,11 @@ it.effect("decodes untrusted payloads and reports Schema failures", () =>
 
 it.effect("releases a scoped resource after a typed failure", () =>
   Effect.gen(function* () {
-    const events: Array<string> = []
+    const events = yield* Ref.make<ReadonlyArray<string>>([])
 
     const resource = Effect.acquireRelease(
-      Effect.sync(() => {
-        events.push("acquire")
-
-        return "resource"
-      }),
-      () => Effect.sync(() => events.push("release"))
+      Ref.update(events, Array.append("acquire")).pipe(Effect.as("resource")),
+      () => Ref.update(events, Array.append("release"))
     )
 
     const program = Effect.gen(function* () {
@@ -59,6 +55,6 @@ it.effect("releases a scoped resource after a typed failure", () =>
       failure: "expected_failure"
     })
 
-    expect(events).toEqual(["acquire", "release"])
+    expect(yield* Ref.get(events)).toEqual(["acquire", "release"])
   })
 )

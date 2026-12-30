@@ -1,5 +1,4 @@
 import { RegistryProvider, useAtom } from "@effect/atom-react"
-/* oxlint-disable effecttsgo/unstable-api-usage -- Owner-selected Effect 4.0.5 Atom/React API. */
 import * as stylex from "@stylexjs/stylex"
 import * as Atom from "effect/reactivity/Atom"
 import { Braces, Database, Bot, Mail, FileText, ReceiptText, AppWindow } from "lucide-react"

@@ -4,7 +4,28 @@
     "noEmit": true,
     "skipLibCheck": true,
     "allowArbitraryExtensions": true,
-    "jsx": "react-jsx"
+    "jsx": "react-jsx",
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "overrides": [
+          {
+            "include": ["examples/docs/bun-sqlite/Check.ts"],
+            "options": { "allowedUnstableApis": ["@effect/sql-sqlite-bun/SqliteClient#layer"] }
+          },
+          {
+            "include": ["src/components/docs/JobVisual.tsx", "src/components/landing/System.tsx"],
+            "options": {
+              "allowedUnstableApis": [
+                "@effect/atom-react/Hooks#useAtom",
+                "@effect/atom-react/RegistryContext#RegistryProvider",
+                "effect/reactivity/Atom#make"
+              ]
+            }
+          }
+        ]
+      }
+    ]
   },
   "include": [
     ".astro/types.d.ts",

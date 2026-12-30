@@ -53,6 +53,37 @@
             }
           },
           {
+            "include": ["tests/execution/ExporterIsolation.test.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "@effect/vitest#it",
+                "effect/http/FetchHttpClient#layer",
+                "effect/http/HttpClient#HttpClient",
+                "effect/http/HttpClient#tap",
+                "effect/http/HttpClient#tapError",
+                "effect/http/HttpClient#tapRequest",
+                "effect/http/HttpClient#transformResponse",
+                "effect/observability/OtlpExporter#Flusher",
+                "effect/observability/OtlpExporter#layerFlusher",
+                "effect/observability/OtlpSerialization#layerJson",
+                "effect/observability/OtlpTracer#make"
+              ]
+            }
+          },
+          {
+            "include": ["tests/execution/ObserverMetadata.test.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "@effect/vitest#it",
+                "effect/http/HttpClient#HttpClient",
+                "effect/http/HttpClient#make",
+                "effect/http/HttpClientResponse#fromWeb",
+                "effect/observability/Otlp#layerJson",
+                "effect/observability/OtlpExporter#Flusher"
+              ]
+            }
+          },
+          {
             "include": ["tests/execution/Cli.test.ts"],
             "options": {
               "allowedUnstableApis": [

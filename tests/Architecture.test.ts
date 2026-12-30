@@ -1,4 +1,5 @@
-import { expect, it } from "vitest"
+import { expect, it } from "@effect/vitest"
+import { Effect, Schema } from "effect"
 import { checkScripts, checkSources } from "../scripts/Architecture.ts"
 
 const file = (filename: string, source = "") => ({ filename, source })
@@ -58,15 +59,19 @@ it.each([
   expect(() => checkSources([file(name, code)])).toThrow(name)
 })
 
-it.each([
+it.effect.each([
   "node --test",
   "node --import tsx --test test.ts",
   "bun test",
   "bun --bun test",
   "npx jest",
   "mocha"
-])("rejects alternate runner %s in package scripts", (command) => {
-  expect(() => checkScripts(file("package.json", JSON.stringify({ scripts: { test: command } })))).toThrow(
-    /use Vitest/
-  )
-})
+])("rejects alternate runner %s in package scripts", (command) =>
+  Effect.gen(function* () {
+    const source = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Json))({
+      scripts: { test: command }
+    })
+
+    expect(() => checkScripts(file("package.json", source))).toThrow(/use Vitest/)
+  })
+)

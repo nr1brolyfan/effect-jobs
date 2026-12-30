@@ -1,6 +1,5 @@
-import assert from "node:assert/strict"
-import { expect, it } from "@effect/vitest"
-import { Effect, Layer, Schema } from "effect"
+import { assert, expect, it } from "@effect/vitest"
+import { Array, Boolean, Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { Job, Jobs, Policy } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
@@ -19,12 +18,22 @@ it.effect("reaches an independent key on restart and keeps deadline and lease wa
     const busy = yield* policy.forInput("busy")
     const holder = yield* Work.submit("busy")
     const expiring = yield* Work.submit("busy", { deadline: 100 })
-    yield* Effect.forEach(Array.from({ length: 100 }), () => Work.submit("busy"), { discard: true })
+
+    yield* Effect.forEach(Array.range(1, 100), () => Work.submit("busy"), {
+      discard: true
+    })
+
     const other = yield* Work.submit("free")
 
-    for (const ticket of yield* store.pendingRoutes([Work], 103)) {
-      yield* store.route(ticket, ticket.row.id === other.id ? yield* policy.forInput("free") : busy)
-    }
+    yield* Effect.forEach(
+      yield* store.pendingRoutes([Work], 103),
+      (ticket) =>
+        Boolean.match(ticket.row.id === other.id, {
+          onTrue: () => policy.forInput("free"),
+          onFalse: () => Effect.succeed(busy)
+        }).pipe(Effect.flatMap((route) => store.route(ticket, route))),
+      { discard: true }
+    )
 
     const [ticket] = yield* store.candidates([Work], 1)
     assert.ok(ticket)

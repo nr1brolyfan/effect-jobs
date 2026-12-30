@@ -1,12 +1,14 @@
-import assert from "node:assert/strict"
-import { it } from "@effect/vitest"
-import { Cause, Context, Effect, Schema, SchemaGetter } from "effect"
+import { assert, expect, it, vi } from "@effect/vitest"
+import { Array as Arr, Cause, Context, Effect, Match, Schema, SchemaGetter, String as Str } from "effect"
 import { Payload as JobPayload } from "../../../src/index.js"
 import { JobPayloadCodecError, type EncodedJobPayload } from "../../../src/internal/codec/Artifact.js"
 import { decodeJobPayload, encodeJobPayload } from "../../../src/JobPayloadCodec.js"
 
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
 const bytes = (value: string) => new TextEncoder().encode(value)
+const json = Schema.fromJsonString(Schema.Unknown)
+const stringify = Schema.encodeEffect(json)
+const dateFixture = Schema.decodeEffect(Schema.DateFromString)("2026-10-04T00:00:00.000Z")
 
 const artifact = (payload: string, projection = `{"data":${payload},"protected":{}}`): EncodedJobPayload => ({
   formatVersion: 1,
@@ -16,12 +18,12 @@ const artifact = (payload: string, projection = `{"data":${payload},"protected":
 
 function* failure<A>(effect: Effect.Effect<A, JobPayloadCodecError>, reason: JobPayloadCodecError["reason"]) {
   const result = yield* Effect.result(effect)
-  assert.equal(result._tag, "Failure")
+  assert(result._tag === "Failure")
   const error = result.failure
   assert.ok(error instanceof JobPayloadCodecError)
-  assert.equal(error.reason, reason)
-  assert.equal(JSON.stringify(error).includes("PRIVATE"), false)
-  assert.equal(String(error).includes("PRIVATE"), false)
+  assert.strictEqual(error.reason, reason)
+  assert.strictEqual(Str.includes(yield* stringify(error), "PRIVATE"), false)
+  assert.strictEqual(Str.includes(String(error), "PRIVATE"), false)
 }
 
 const Protected = JobPayload.protected(
@@ -42,45 +44,48 @@ it.effect(
     Effect.gen(function* () {
       const a = yield* encodeJobPayload(Schema.Unknown, { z: 1.5, a: [true, null, -0], Z: "é" })
       const b = yield* encodeJobPayload(Schema.Unknown, { Z: "é", a: [true, null, 0], z: 1.5 })
-      assert.equal(a.formatVersion, 1)
-      assert.equal(text(a.payloadBytes), '{"Z":"é","a":[true,null,0],"z":1.5}')
-      assert.deepEqual(a.payloadBytes, b.payloadBytes)
+      assert.strictEqual(a.formatVersion, 1)
+      assert.strictEqual(text(a.payloadBytes), '{"Z":"é","a":[true,null,0],"z":1.5}')
+      expect(a.payloadBytes).toStrictEqual(b.payloadBytes)
 
-      assert.equal(
+      assert.strictEqual(
         text(a.semanticProjectionBytes),
         '{"data":{"Z":"é","a":[true,null,0],"z":1.5},"protected":{}}'
       )
 
-      assert.notEqual(a.payloadBytes, a.semanticProjectionBytes)
+      assert.notStrictEqual(a.payloadBytes, a.semanticProjectionBytes)
 
-      assert.deepEqual(yield* decodeJobPayload(Schema.Unknown, a), {
+      expect(yield* decodeJobPayload(Schema.Unknown, a)).toStrictEqual({
         Z: "é",
         a: [true, null, 0],
         z: 1.5
       })
 
-      const reversed = yield* encodeJobPayload(Schema.Unknown, { Z: "é", a: [null, true, 0], z: 1.5 })
+      const reversed = yield* encodeJobPayload(Schema.Unknown, {
+        Z: "é",
+        a: [null, true, 0],
+        z: 1.5
+      })
 
-      assert.notDeepEqual(a.semanticProjectionBytes, reversed.semanticProjectionBytes)
+      expect(a.semanticProjectionBytes).not.toStrictEqual(reversed.semanticProjectionBytes)
 
-      for (const value of [Number.MAX_VALUE, Number.MIN_VALUE, Number.MAX_SAFE_INTEGER + 1]) {
-        const encoded = yield* encodeJobPayload(Schema.Number, value)
-        assert.equal(yield* decodeJobPayload(Schema.Number, encoded), value)
-      }
+      yield* Effect.forEach(
+        [Number.MAX_VALUE, Number.MIN_VALUE, Number.MAX_SAFE_INTEGER + 1],
+        (value) =>
+          Effect.gen(function* () {
+            const encoded = yield* encodeJobPayload(Schema.Number, value)
+            assert.strictEqual(yield* decodeJobPayload(Schema.Number, encoded), value)
+          }),
+        { discard: true }
+      )
     })
 )
 
 it.effect("validates the canonical zero against encoded-side checks before returning bytes", () =>
   Effect.gen(function* () {
-    const checked: Array<number> = []
+    const checked = vi.fn((value: number) => Object.is(value, -0))
 
-    const NegativeZero = Schema.Finite.check(
-      Schema.makeFilter((value) => {
-        checked.push(value)
-
-        return Object.is(value, -0)
-      })
-    )
+    const NegativeZero = Schema.Finite.check(Schema.makeFilter((value) => checked(value)))
 
     const Payload = NegativeZero.pipe(
       Schema.decodeTo(Schema.String, {
@@ -90,18 +95,18 @@ it.effect("validates the canonical zero against encoded-side checks before retur
     )
 
     const encode = Schema.encodeEffect(Payload)
-    assert.equal(yield* encode("domain"), -0)
-    checked.length = 0
+    expect(yield* encode("domain")).toBe(-0)
+    checked.mockClear()
 
     const exit = yield* Effect.exit(encodeJobPayload(Payload, "domain"))
-    assert.deepEqual(checked, [-0, 0])
+    expect(checked.mock.calls).toStrictEqual([[-0], [0]])
     assert.ok(exit._tag === "Failure")
-    assert.equal(exit.cause.reasons.length, 1)
+    assert.strictEqual(exit.cause.reasons.length, 1)
     const reason = exit.cause.reasons[0]
     assert(reason)
     assert.ok(Cause.isFailReason(reason))
     assert.ok(reason.error instanceof JobPayloadCodecError)
-    assert.equal(reason.error.reason, "invalid-schema")
+    assert.strictEqual(reason.error.reason, "invalid-schema")
   })
 )
 
@@ -124,26 +129,26 @@ it.effect("projects the branch selected by the persisted zero, with nonzero as a
     const canonicalZero = yield* encodeJobPayload(Payload, { amount: 0, value })
     const rounded = yield* encodeJobPayload(Payload, { amount: -0, value })
 
-    assert.equal(
+    assert.strictEqual(
       text(rounded.payloadBytes),
       '{"amount":0,"value":{"ciphertext":"fixture","fingerprint":"stable"}}'
     )
 
-    assert.equal(
+    assert.strictEqual(
       text(rounded.semanticProjectionBytes),
       '{"data":{"amount":0,"value":null},"protected":{"/value":"stable"}}'
     )
 
-    assert.deepEqual(rounded, canonicalZero)
+    expect(rounded).toStrictEqual(canonicalZero)
 
-    assert.deepEqual(yield* decodeJobPayload(Payload, rounded), {
+    expect(yield* decodeJobPayload(Payload, rounded)).toStrictEqual({
       amount: 0,
       value
     })
 
     const nonzero = yield* encodeJobPayload(Payload, { amount: 1, value })
 
-    assert.equal(
+    assert.strictEqual(
       text(nonzero.semanticProjectionBytes),
       '{"data":{"amount":1,"value":{"ciphertext":"fixture","fingerprint":"stable"}},"protected":{}}'
     )
@@ -177,30 +182,38 @@ it.effect(
         items: [input.items[0], { tag: "secret", value: protectedValue("random-two") }]
       })
 
-      assert.notDeepEqual(a.payloadBytes, b.payloadBytes)
-      assert.deepEqual(a.semanticProjectionBytes, b.semanticProjectionBytes)
+      expect(a.payloadBytes).not.toStrictEqual(b.payloadBytes)
+      expect(a.semanticProjectionBytes).toStrictEqual(b.semanticProjectionBytes)
 
-      assert.equal(
+      assert.strictEqual(
         text(a.semanticProjectionBytes),
         '{"data":{"items":[{"tag":"public","value":"visible"},{"tag":"secret","value":null}]},"protected":{"/items/1/value":{"keyId":"fingerprint-key","value":"stable"}}}'
       )
 
-      assert.deepEqual(yield* decodeJobPayload(Payload, a), input)
+      expect(yield* decodeJobPayload(Payload, a)).toStrictEqual(input)
 
-      for (const changed of [
-        { ...input, extra: protectedValue() },
-        {
-          items: [input.items[0], { tag: "secret" as const, value: protectedValue("random-one", "changed") }]
-        },
-        { items: [{ tag: "public" as const, value: "changed" }, input.items[1]] }
-      ]) {
-        const encoded = yield* encodeJobPayload(Payload, changed)
-        assert.notDeepEqual(a.semanticProjectionBytes, encoded.semanticProjectionBytes)
-      }
+      yield* Effect.forEach(
+        [
+          { ...input, extra: protectedValue() },
+          {
+            items: [
+              input.items[0],
+              { tag: "secret" as const, value: protectedValue("random-one", "changed") }
+            ]
+          },
+          { items: [{ tag: "public" as const, value: "changed" }, input.items[1]] }
+        ],
+        (changed) =>
+          Effect.gen(function* () {
+            const encoded = yield* encodeJobPayload(Payload, changed)
+            expect(a.semanticProjectionBytes).not.toStrictEqual(encoded.semanticProjectionBytes)
+          }),
+        { discard: true }
+      )
 
       const publicOnly = yield* encodeJobPayload(Item, { tag: "public", value: "visible" })
 
-      assert.equal(
+      assert.strictEqual(
         text(publicOnly.semanticProjectionBytes),
         '{"data":{"tag":"public","value":"visible"},"protected":{}}'
       )
@@ -222,9 +235,14 @@ it.effect("rejects overlapping transformed wire branches that disagree about pro
     const payload = { tag: "public" as const, value: protectedValue("PRIVATE value") }
     const choice = Schema.Union([Private, Public])
 
-    for (const schema of [choice, Schema.Union([Public, Private])]) {
-      yield* failure(encodeJobPayload(schema, payload), "invalid-schema")
-    }
+    yield* Effect.forEach(
+      [choice, Schema.Union([Public, Private])],
+      (schema) =>
+        Effect.gen(function* () {
+          yield* failure(encodeJobPayload(schema, payload), "invalid-schema")
+        }),
+      { discard: true }
+    )
 
     const nested = Schema.Array(Schema.Struct({ value: choice.pipe(Schema.optionalKey) }))
     yield* failure(encodeJobPayload(nested, [{}, { value: payload }]), "invalid-schema")
@@ -250,7 +268,7 @@ it.effect("keeps overlapping transformed wire branches with the same protection 
       ])
     )
 
-    const input = Array.from({ length: 16 }, () => ({
+    const input = Arr.makeBy(16, () => ({
       tag: "second" as const,
       value: protectedValue()
     }))
@@ -259,12 +277,12 @@ it.effect("keeps overlapping transformed wire branches with the same protection 
 
     const replay = yield* encodeJobPayload(
       schema,
-      input.map((item) => ({ ...item, value: protectedValue("random-two") }))
+      Arr.map(input, (item) => ({ ...item, value: protectedValue("random-two") }))
     )
 
-    assert.notDeepEqual(first.payloadBytes, replay.payloadBytes)
-    assert.deepEqual(first.semanticProjectionBytes, replay.semanticProjectionBytes)
-    assert.deepEqual(yield* decodeJobPayload(schema, first), input)
+    expect(first.payloadBytes).not.toStrictEqual(replay.payloadBytes)
+    expect(first.semanticProjectionBytes).toStrictEqual(replay.semanticProjectionBytes)
+    expect(yield* decodeJobPayload(schema, first)).toStrictEqual(input)
   })
 )
 
@@ -276,6 +294,7 @@ it.effect("preserves defects from an additional wire branch during projection", 
     const Alternative = Schema.Struct({
       tag: Schema.String.check(
         Schema.makeFilter(() => {
+          // oxlint-disable-next-line effect-jobs/no-throw -- A foreign schema filter must propagate the original defect.
           throw defect
         })
       ).pipe(Schema.decodeTo(Schema.Literal("alternative"))),
@@ -286,17 +305,20 @@ it.effect("preserves defects from an additional wire branch during projection", 
     const input = { tag: "selected" as const, value: protectedValue() }
     const retained = yield* encodeJobPayload(Selected, input)
 
-    for (const exit of [
-      yield* Effect.exit(encodeJobPayload(schema, input)),
-      yield* Effect.exit(decodeJobPayload(schema, retained))
-    ]) {
-      assert.equal(exit._tag, "Failure")
-      assert.equal(exit.cause.reasons.length, 1)
-      const reason = exit.cause.reasons[0]
-      assert(reason)
-      assert(Cause.isDieReason(reason))
-      assert.equal(reason.defect, defect)
-    }
+    Arr.forEach(
+      [
+        yield* Effect.exit(encodeJobPayload(schema, input)),
+        yield* Effect.exit(decodeJobPayload(schema, retained))
+      ],
+      (exit) => {
+        assert(exit._tag === "Failure")
+        assert.strictEqual(exit.cause.reasons.length, 1)
+        const reason = exit.cause.reasons[0]
+        assert(reason)
+        assert(Cause.isDieReason(reason))
+        assert.strictEqual(reason.defect, defect)
+      }
+    )
   })
 )
 
@@ -315,8 +337,8 @@ it.effect("keeps a root-checked protection marker when a child changes represent
     )
 
     const input = { ciphertext: "sealed", fingerprint: 1.5 }
-    assert.deepEqual(yield* encodeJobPayload(checked, input), retained)
-    assert.deepEqual(yield* decodeJobPayload(checked, retained), input)
+    expect(yield* encodeJobPayload(checked, input)).toStrictEqual(retained)
+    expect(yield* decodeJobPayload(checked, retained)).toStrictEqual(input)
 
     yield* failure(
       decodeJobPayload(checked, artifact('{"ciphertext":"sealed","fingerprint":"1.5"}')),
@@ -337,17 +359,19 @@ it.effect("preserves ordered protection for identity unions checked at the union
       '{"data":null,"protected":{"":{"keyId":"fingerprint-key","value":"stable"}}}'
     )
 
-    for (const schema of [
-      Schema.Union([Protected, Public]).check(check),
-      Schema.Union([Protected.check(check), Public])
-    ]) {
-      const first = yield* encodeJobPayload(schema, protectedValue())
-      const replay = yield* encodeJobPayload(schema, protectedValue("random-two"))
-      assert.deepEqual(first, retained)
-      assert.notDeepEqual(first.payloadBytes, replay.payloadBytes)
-      assert.deepEqual(replay.semanticProjectionBytes, retained.semanticProjectionBytes)
-      assert.deepEqual(yield* decodeJobPayload(schema, retained), protectedValue())
-    }
+    yield* Effect.forEach(
+      [Schema.Union([Protected, Public]).check(check), Schema.Union([Protected.check(check), Public])],
+      (schema) =>
+        Effect.gen(function* () {
+          const first = yield* encodeJobPayload(schema, protectedValue())
+          const replay = yield* encodeJobPayload(schema, protectedValue("random-two"))
+          expect(first).toStrictEqual(retained)
+          expect(first.payloadBytes).not.toStrictEqual(replay.payloadBytes)
+          expect(replay.semanticProjectionBytes).toStrictEqual(retained.semanticProjectionBytes)
+          expect(yield* decodeJobPayload(schema, retained)).toStrictEqual(protectedValue())
+        }),
+      { discard: true }
+    )
   })
 )
 
@@ -357,26 +381,27 @@ it.effect(
     Effect.gen(function* () {
       const P = JobPayload.protected(Schema.Unknown)
 
-      for (const fingerprint of [undefined, NaN, Infinity, 1n, new Date(), "\ud800"]) {
-        yield* failure(encodeJobPayload(P, { fingerprint, ciphertext: "PRIVATE" }), "invalid-json-value")
-      }
+      yield* Effect.forEach(
+        [undefined, NaN, Infinity, 1n, yield* dateFixture, "\ud800"],
+        (fingerprint) =>
+          Effect.gen(function* () {
+            yield* failure(encodeJobPayload(P, { fingerprint, ciphertext: "PRIVATE" }), "invalid-json-value")
+          }),
+        { discard: true }
+      )
 
       yield* failure(encodeJobPayload(P, { ciphertext: "PRIVATE" }), "invalid-protected-value")
       const inherited: unknown = Object.create({ fingerprint: "stable" })
       yield* failure(encodeJobPayload(P, inherited), "invalid-protected-value")
-      let accessed = false
+      const accessed = vi.fn(() => "PRIVATE")
 
       const exotic: unknown = Object.defineProperty(Object.create({}), "fingerprint", {
         enumerable: true,
-        get: () => {
-          accessed = true
-
-          return "PRIVATE"
-        }
+        get: accessed
       })
 
       yield* failure(encodeJobPayload(P, exotic), "invalid-json-value")
-      assert.equal(accessed, false)
+      expect(accessed).not.toHaveBeenCalled()
       const Payload = Schema.Struct({ "a~/b": P })
 
       const a = yield* encodeJobPayload(Payload, {
@@ -387,9 +412,9 @@ it.effect(
         "a~/b": { fingerprint: { a: true, z: 1.5 }, arbitrary: { other: "two" } }
       })
 
-      assert.deepEqual(a.semanticProjectionBytes, b.semanticProjectionBytes)
+      expect(a.semanticProjectionBytes).toStrictEqual(b.semanticProjectionBytes)
 
-      assert.equal(
+      assert.strictEqual(
         text(a.semanticProjectionBytes),
         '{"data":{"a~/b":null},"protected":{"/a~0~1b":{"a":true,"z":1.5}}}'
       )
@@ -436,44 +461,56 @@ it.effect("separates protected metadata from public JSON at root, struct, array 
       }
     ]
 
-    for (const { schema, wrap, path } of wrappers) {
-      const first = yield* encodeJobPayload(schema, wrap(secret))
+    yield* Effect.forEach(
+      wrappers,
+      ({ schema, wrap, path }) =>
+        Effect.gen(function* () {
+          const first = yield* encodeJobPayload(schema, wrap(secret))
 
-      const rotated = yield* encodeJobPayload(schema, wrap({ ...secret, ciphertext: "two" }))
+          const rotated = yield* encodeJobPayload(schema, wrap({ ...secret, ciphertext: "two" }))
 
-      assert.deepEqual(first.semanticProjectionBytes, rotated.semanticProjectionBytes)
+          expect(first.semanticProjectionBytes).toStrictEqual(rotated.semanticProjectionBytes)
 
-      for (const value of [
-        { $protected: { path, fingerprint: "stable" } },
-        { data: null, protected: { [path]: "stable" } },
-        null,
-        { ...secret, fingerprint: "changed" }
-      ]) {
-        const input = wrap(value)
-        const encoded = yield* encodeJobPayload(schema, input)
-        assert.notDeepEqual(first.semanticProjectionBytes, encoded.semanticProjectionBytes)
-        assert.deepEqual(yield* decodeJobPayload(schema, encoded), input)
-      }
+          yield* Effect.forEach(
+            [
+              { $protected: { path, fingerprint: "stable" } },
+              { data: null, protected: { [path]: "stable" } },
+              null,
+              { ...secret, fingerprint: "changed" }
+            ],
+            (value) =>
+              Effect.gen(function* () {
+                const input = wrap(value)
+                const encoded = yield* encodeJobPayload(schema, input)
+                expect(first.semanticProjectionBytes).not.toStrictEqual(encoded.semanticProjectionBytes)
+                expect(yield* decodeJobPayload(schema, encoded)).toStrictEqual(input)
+              }),
+            { discard: true }
+          )
 
-      assert.deepEqual(yield* decodeJobPayload(schema, first), wrap(secret))
-      // A fully public Unknown may contain the entire new representation verbatim.
-      const imitation: unknown = JSON.parse(text(first.semanticProjectionBytes))
-      const publicEncoded = yield* encodeJobPayload(Schema.Unknown, imitation)
-      assert.notDeepEqual(first.semanticProjectionBytes, publicEncoded.semanticProjectionBytes)
-      assert.deepEqual(yield* decodeJobPayload(Schema.Unknown, publicEncoded), imitation)
-    }
+          expect(yield* decodeJobPayload(schema, first)).toStrictEqual(wrap(secret))
+          // A fully public Unknown may contain the entire new representation verbatim.
+          const imitation = yield* Schema.decodeEffect(json)(text(first.semanticProjectionBytes))
+          const publicEncoded = yield* encodeJobPayload(Schema.Unknown, imitation)
+          expect(first.semanticProjectionBytes).not.toStrictEqual(publicEncoded.semanticProjectionBytes)
+          expect(yield* decodeJobPayload(Schema.Unknown, publicEncoded)).toStrictEqual(imitation)
+        }),
+      { discard: true }
+    )
 
     const UnknownChoice = Schema.Union([Secret, Schema.Unknown])
     const protectedEncoded = yield* encodeJobPayload(UnknownChoice, secret)
 
-    for (const value of [
-      { $protected: { path: "", fingerprint: "stable" } },
-      { data: null, protected: { "": "stable" } }
-    ]) {
-      const encoded = yield* encodeJobPayload(UnknownChoice, value)
-      assert.notDeepEqual(protectedEncoded.semanticProjectionBytes, encoded.semanticProjectionBytes)
-      assert.deepEqual(yield* decodeJobPayload(UnknownChoice, encoded), value)
-    }
+    yield* Effect.forEach(
+      [{ $protected: { path: "", fingerprint: "stable" } }, { data: null, protected: { "": "stable" } }],
+      (value) =>
+        Effect.gen(function* () {
+          const encoded = yield* encodeJobPayload(UnknownChoice, value)
+          expect(protectedEncoded.semanticProjectionBytes).not.toStrictEqual(encoded.semanticProjectionBytes)
+          expect(yield* decodeJobPayload(UnknownChoice, encoded)).toStrictEqual(value)
+        }),
+      { discard: true }
+    )
   })
 )
 
@@ -491,30 +528,38 @@ it.effect("preserves the original root Union regression oracle and optional mark
     const input = { tag: "secret" as const, label: "original", value: protectedValue() }
     const encoded = yield* encodeJobPayload(Payload, input)
 
-    const reencrypted = yield* encodeJobPayload(Payload, { ...input, value: protectedValue("random-two") })
+    const reencrypted = yield* encodeJobPayload(Payload, {
+      ...input,
+      value: protectedValue("random-two")
+    })
 
-    assert.notDeepEqual(encoded.payloadBytes, reencrypted.payloadBytes)
-    assert.deepEqual(encoded.semanticProjectionBytes, reencrypted.semanticProjectionBytes)
+    expect(encoded.payloadBytes).not.toStrictEqual(reencrypted.payloadBytes)
+    expect(encoded.semanticProjectionBytes).toStrictEqual(reencrypted.semanticProjectionBytes)
 
-    assert.equal(
+    assert.strictEqual(
       text(encoded.semanticProjectionBytes),
       '{"data":{"label":"original","tag":"secret","value":null},"protected":{"/value":{"keyId":"fingerprint-key","value":"stable"}}}'
     )
 
-    for (const changed of [
-      { ...input, label: "changed" },
-      { ...input, value: protectedValue("random-one", "changed") }
-    ]) {
-      const result = yield* encodeJobPayload(Payload, changed)
-      assert.notDeepEqual(encoded.semanticProjectionBytes, result.semanticProjectionBytes)
-    }
+    yield* Effect.forEach(
+      [
+        { ...input, label: "changed" },
+        { ...input, value: protectedValue("random-one", "changed") }
+      ],
+      (changed) =>
+        Effect.gen(function* () {
+          const result = yield* encodeJobPayload(Payload, changed)
+          expect(encoded.semanticProjectionBytes).not.toStrictEqual(result.semanticProjectionBytes)
+        }),
+      { discard: true }
+    )
 
     const Optional = Schema.Struct({ value: Protected.pipe(Schema.optional) })
     const omitted = yield* encodeJobPayload(Optional, {})
-    assert.equal(text(omitted.payloadBytes), "{}")
+    assert.strictEqual(text(omitted.payloadBytes), "{}")
     const present = yield* encodeJobPayload(Optional, { value: protectedValue() })
 
-    assert.deepEqual(yield* decodeJobPayload(Optional, present), {
+    expect(yield* decodeJobPayload(Optional, present)).toStrictEqual({
       value: protectedValue()
     })
 
@@ -528,13 +573,16 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const cyclic: Record<string, unknown> = {}
+      // oxlint-disable-next-line effect-jobs/no-mutation -- A cyclic input must refer back to itself.
       cyclic["self"] = cyclic
       const sparse: Array<string> = []
+      // oxlint-disable-next-line effect-jobs/no-mutation -- A missing array slot differs from an explicit undefined.
       sparse.length = 1
 
       const accessor = Object.defineProperty({}, "x", {
         enumerable: true,
         get: () => {
+          // oxlint-disable-next-line effect-jobs/no-throw -- A hostile getter must never run during payload validation.
           throw new Error("PRIVATE")
         }
       })
@@ -543,26 +591,31 @@ it.effect(
       const symbol = { [Symbol("PRIVATE")]: 1 }
       const toJSON = { toJSON: () => "PRIVATE" }
 
-      for (const value of [
-        undefined,
-        NaN,
-        Infinity,
-        -Infinity,
-        1n,
-        () => 1,
-        Symbol(),
-        cyclic,
-        sparse,
-        accessor,
-        hidden,
-        symbol,
-        toJSON,
-        new Date(),
-        new Map(),
-        "\ud800"
-      ]) {
-        yield* failure(encodeJobPayload(Schema.Unknown, value), "invalid-json-value")
-      }
+      yield* Effect.forEach(
+        [
+          undefined,
+          NaN,
+          Infinity,
+          -Infinity,
+          1n,
+          () => 1,
+          Symbol(),
+          cyclic,
+          sparse,
+          accessor,
+          hidden,
+          symbol,
+          toJSON,
+          yield* dateFixture,
+          new Map(),
+          "\ud800"
+        ],
+        (value) =>
+          Effect.gen(function* () {
+            yield* failure(encodeJobPayload(Schema.Unknown, value), "invalid-json-value")
+          }),
+        { discard: true }
+      )
 
       yield* failure(
         encodeJobPayload(Schema.Struct({ x: Schema.String }), {
@@ -587,7 +640,7 @@ it.effect(
       yield* failure(encodeJobPayload(Schema.Array(Schema.String), sparse), "invalid-json-value")
       const nullPrototype: unknown = Object.assign(Object.create(null), { x: "ok" })
       const encoded = yield* encodeJobPayload(Schema.Unknown, nullPrototype)
-      assert.equal(text(encoded.payloadBytes), '{"x":"ok"}')
+      assert.strictEqual(text(encoded.payloadBytes), '{"x":"ok"}')
     })
 )
 
@@ -600,41 +653,39 @@ it.effect("enforces precise payload/projection byte, depth, subtree count and UT
     const payloadOverhead = bytes('{"ciphertext":"","fingerprint":"x"}').length
 
     const exact = yield* encodeJobPayload(PayloadBound, {
-      ciphertext: "x".repeat(65536 - payloadOverhead),
+      ciphertext: Str.repeat("x", 65536 - payloadOverhead),
       fingerprint: "x"
     })
 
-    assert.equal(exact.payloadBytes.length, 65536)
-    yield* failure(encodeJobPayload(Schema.String, "x".repeat(65535)), "payload-too-large")
+    assert.strictEqual(exact.payloadBytes.length, 65536)
+    yield* failure(encodeJobPayload(Schema.String, Str.repeat("x", 65535)), "payload-too-large")
 
     const multi = yield* encodeJobPayload(PayloadBound, {
       ciphertext:
-        "é".repeat(Math.floor((65536 - payloadOverhead) / 2)) + "x".repeat((65536 - payloadOverhead) % 2),
+        Str.repeat("é", Math.floor((65536 - payloadOverhead) / 2)) +
+        Str.repeat("x", (65536 - payloadOverhead) % 2),
       fingerprint: "x"
     })
 
-    assert.equal(multi.payloadBytes.length, 65536)
-    yield* failure(encodeJobPayload(Schema.String, "é".repeat(32768)), "payload-too-large")
+    assert.strictEqual(multi.payloadBytes.length, 65536)
+    yield* failure(encodeJobPayload(Schema.String, Str.repeat("é", 32768)), "payload-too-large")
 
-    const deep = (depth: number) => {
-      let value: unknown = null
-
-      for (let i = 0; i < depth; i++) {
-        value = [value]
-      }
-
-      return value
-    }
+    const deep = (depth: number): unknown =>
+      Arr.reduce(
+        Arr.makeBy(depth, () => null),
+        null,
+        (value: unknown): unknown => [value]
+      )
 
     const deepest = yield* encodeJobPayload(Schema.Unknown, deep(32))
     yield* decodeJobPayload(Schema.Unknown, deepest)
     yield* failure(encodeJobPayload(Schema.Unknown, deep(33)), "payload-too-deep")
-    yield* failure(decodeJobPayload(Schema.Unknown, artifact(JSON.stringify(deep(33)))), "payload-too-deep")
+    yield* failure(decodeJobPayload(Schema.Unknown, artifact(yield* stringify(deep(33)))), "payload-too-deep")
     const ArrayPayload = Schema.Array(Protected)
 
     const sixteen = yield* encodeJobPayload(
       ArrayPayload,
-      Array.from({ length: 16 }, () => protectedValue())
+      Arr.makeBy(16, () => protectedValue())
     )
 
     yield* decodeJobPayload(ArrayPayload, sixteen)
@@ -642,7 +693,7 @@ it.effect("enforces precise payload/projection byte, depth, subtree count and UT
     yield* failure(
       encodeJobPayload(
         ArrayPayload,
-        Array.from({ length: 17 }, () => protectedValue())
+        Arr.makeBy(17, () => protectedValue())
       ),
       "too-many-protected-subtrees"
     )
@@ -651,8 +702,8 @@ it.effect("enforces precise payload/projection byte, depth, subtree count and UT
       decodeJobPayload(
         ArrayPayload,
         artifact(
-          JSON.stringify(
-            Array.from({ length: 17 }, () => ({
+          yield* stringify(
+            Arr.makeBy(17, () => ({
               ciphertext: "a",
               fingerprint: { keyId: "x", value: "x" }
             }))
@@ -662,39 +713,51 @@ it.effect("enforces precise payload/projection byte, depth, subtree count and UT
       "too-many-protected-subtrees"
     )
 
-    for (const key of ["x".repeat(256), "x".repeat(1023), "é".repeat(511) + "x"]) {
-      const S = Schema.Struct({ [key]: Protected })
-      const encoded = yield* encodeJobPayload(S, { [key]: protectedValue() })
-      yield* decodeJobPayload(S, encoded)
-    }
+    yield* Effect.forEach(
+      [Str.repeat("x", 256), Str.repeat("x", 1023), Str.repeat("é", 511) + "x"],
+      (key) =>
+        Effect.gen(function* () {
+          const S = Schema.Struct({ [key]: Protected })
+          const encoded = yield* encodeJobPayload(S, { [key]: protectedValue() })
+          yield* decodeJobPayload(S, encoded)
+        }),
+      { discard: true }
+    )
 
-    for (const key of ["x".repeat(1024), "é".repeat(512), "~".repeat(512)]) {
-      yield* failure(
-        encodeJobPayload(Schema.Struct({ [key]: Protected }), { [key]: protectedValue() }),
-        "schema-path-too-long"
-      )
-    }
+    yield* Effect.forEach(
+      [Str.repeat("x", 1024), Str.repeat("é", 512), Str.repeat("~", 512)],
+      (key) =>
+        Effect.gen(function* () {
+          yield* failure(
+            encodeJobPayload(Schema.Struct({ [key]: Protected }), { [key]: protectedValue() }),
+            "schema-path-too-long"
+          )
+        }),
+      { discard: true }
+    )
 
     const RootProtected = JobPayload.protected(Schema.Struct({ fingerprint: Schema.String }))
     const overhead = bytes('{"data":null,"protected":{"":""}}').length
 
-    const projected = yield* encodeJobPayload(RootProtected, { fingerprint: "x".repeat(65536 - overhead) })
+    const projected = yield* encodeJobPayload(RootProtected, {
+      fingerprint: Str.repeat("x", 65536 - overhead)
+    })
 
-    assert.equal(projected.semanticProjectionBytes.length, 65536)
+    assert.strictEqual(projected.semanticProjectionBytes.length, 65536)
     yield* decodeJobPayload(RootProtected, projected)
     const publicOverhead = bytes('{"data":"","protected":{}}').length
 
-    const publicExact = yield* encodeJobPayload(Schema.String, "x".repeat(65536 - publicOverhead))
+    const publicExact = yield* encodeJobPayload(Schema.String, Str.repeat("x", 65536 - publicOverhead))
 
-    assert.equal(publicExact.semanticProjectionBytes.length, 65536)
+    assert.strictEqual(publicExact.semanticProjectionBytes.length, 65536)
 
     yield* failure(
-      encodeJobPayload(Schema.String, "x".repeat(65537 - publicOverhead)),
+      encodeJobPayload(Schema.String, Str.repeat("x", 65537 - publicOverhead)),
       "projection-too-large"
     )
 
     yield* failure(
-      encodeJobPayload(RootProtected, { fingerprint: "x".repeat(65537 - overhead) }),
+      encodeJobPayload(RootProtected, { fingerprint: Str.repeat("x", 65537 - overhead) }),
       "projection-too-large"
     )
   })
@@ -702,23 +765,30 @@ it.effect("enforces precise payload/projection byte, depth, subtree count and UT
 
 it.effect("rejects malformed, noncanonical, invalid schema and inconsistent decode artifacts", () =>
   Effect.gen(function* () {
-    for (const payload of [
-      "{",
-      "undefined",
-      "NaN",
-      '{"x":1,"x":2}',
-      ' {"x":1}',
-      '{"z":1,"a":2}',
-      '"\\ud800"',
-      "\ufeffnull",
-      "1e999",
-      "-0"
-    ]) {
-      const reason =
-        payload === "1e999" || payload === '"\\ud800"' ? "invalid-json-value" : "invalid-encoding"
+    yield* Effect.forEach(
+      [
+        "{",
+        "undefined",
+        "NaN",
+        '{"x":1,"x":2}',
+        ' {"x":1}',
+        '{"z":1,"a":2}',
+        '"\\ud800"',
+        "\ufeffnull",
+        "1e999",
+        "-0"
+      ],
+      (payload) =>
+        Effect.gen(function* () {
+          const reason = Match.value(payload).pipe(
+            Match.whenOr("1e999", '"\\ud800"', () => "invalid-json-value" as const),
+            Match.orElse(() => "invalid-encoding" as const)
+          )
 
-      yield* failure(decodeJobPayload(Schema.Unknown, artifact(payload)), reason)
-    }
+          yield* failure(decodeJobPayload(Schema.Unknown, artifact(payload)), reason)
+        }),
+      { discard: true }
+    )
 
     yield* failure(
       decodeJobPayload(Schema.Unknown, {
@@ -774,9 +844,9 @@ it.effect("rejects malformed, noncanonical, invalid schema and inconsistent deco
       "invalid-protected-value"
     )
 
-    const path = "x".repeat(1024)
+    const path = Str.repeat("x", 1024)
 
-    const pathPayload = JSON.stringify({
+    const pathPayload = yield* stringify({
       [path]: { ciphertext: "a", fingerprint: { keyId: "x", value: "x" } }
     })
 
@@ -789,24 +859,20 @@ it.effect("rejects malformed, noncanonical, invalid schema and inconsistent deco
 
 it.effect("does not invoke domain decoding when projection or encoded schema is invalid", () =>
   Effect.gen(function* () {
-    let decoded = 0
+    const decoded = vi.fn((value: string) => value)
 
     const Payload = Schema.String.pipe(
       Schema.decodeTo(Schema.String, {
-        decode: SchemaGetter.transform((value) => {
-          decoded++
-
-          return value
-        }),
+        decode: SchemaGetter.transform((value) => decoded(value)),
         encode: SchemaGetter.transform((value) => value)
       })
     )
 
     yield* failure(decodeJobPayload(Payload, artifact('"PRIVATE"', '"mismatch"')), "projection-mismatch")
     yield* failure(decodeJobPayload(Payload, artifact("42")), "invalid-schema")
-    assert.equal(decoded, 0)
-    assert.equal(yield* decodeJobPayload(Payload, artifact('"valid"')), "valid")
-    assert.equal(decoded, 1)
+    expect(decoded).toHaveBeenCalledTimes(0)
+    assert.strictEqual(yield* decodeJobPayload(Payload, artifact('"valid"')), "valid")
+    expect(decoded).toHaveBeenCalledTimes(1)
   })
 )
 
@@ -814,30 +880,35 @@ it.effect("persists validated encoded domain transforms, explicitly rejects unsu
   Effect.gen(function* () {
     const Payload = Schema.Struct({ amount: Schema.NumberFromString })
     const encoded = yield* encodeJobPayload(Payload, { amount: 1.5 })
-    assert.equal(text(encoded.payloadBytes), '{"amount":"1.5"}')
+    assert.strictEqual(text(encoded.payloadBytes), '{"amount":"1.5"}')
 
-    assert.deepEqual(yield* decodeJobPayload(Payload, encoded), {
+    expect(yield* decodeJobPayload(Payload, encoded)).toStrictEqual({
       amount: 1.5
     })
 
-    for (const value of [NaN, Infinity, -Infinity]) {
-      yield* failure(encodeJobPayload(Schema.NumberFromString, value), "invalid-json-value")
+    yield* Effect.forEach(
+      [NaN, Infinity, -Infinity],
+      (value) =>
+        Effect.gen(function* () {
+          yield* failure(encodeJobPayload(Schema.NumberFromString, value), "invalid-json-value")
 
-      yield* failure(
-        decodeJobPayload(Schema.NumberFromString, artifact(JSON.stringify(String(value)))),
-        "invalid-json-value"
-      )
-    }
+          yield* failure(
+            decodeJobPayload(Schema.NumberFromString, artifact(yield* stringify(String(value)))),
+            "invalid-json-value"
+          )
+        }),
+      { discard: true }
+    )
 
     const DatePayload = Schema.Struct({ date: Schema.DateFromString })
     const bigint = 9007199254740993n
     const bigintEncoded = yield* encodeJobPayload(Schema.BigIntFromString, bigint)
-    assert.equal(text(bigintEncoded.payloadBytes), '"9007199254740993"')
-    assert.equal(yield* decodeJobPayload(Schema.BigIntFromString, bigintEncoded), bigint)
-    const date = new Date("2026-10-04T00:00:00.000Z")
+    assert.strictEqual(text(bigintEncoded.payloadBytes), '"9007199254740993"')
+    assert.strictEqual(yield* decodeJobPayload(Schema.BigIntFromString, bigintEncoded), bigint)
+    const date = yield* dateFixture
     const dateEncoded = yield* encodeJobPayload(DatePayload, { date })
 
-    assert.deepEqual(yield* decodeJobPayload(DatePayload, dateEncoded), {
+    expect(yield* decodeJobPayload(DatePayload, dateEncoded)).toStrictEqual({
       date
     })
 
@@ -850,9 +921,9 @@ it.effect("persists validated encoded domain transforms, explicitly rejects unsu
       fingerprint: 1.5
     })
 
-    assert.equal(text(transformed.semanticProjectionBytes), '{"data":null,"protected":{"":"1.5"}}')
+    assert.strictEqual(text(transformed.semanticProjectionBytes), '{"data":null,"protected":{"":"1.5"}}')
 
-    assert.deepEqual(yield* decodeJobPayload(TransformedFingerprint, transformed), {
+    expect(yield* decodeJobPayload(TransformedFingerprint, transformed)).toStrictEqual({
       ciphertext: "random",
       fingerprint: 1.5
     })
@@ -866,17 +937,22 @@ it.effect("persists validated encoded domain transforms, explicitly rejects unsu
 
     const recursive = Schema.suspend(() => Schema.Struct({ value: Protected }))
 
-    for (const schema of [
-      Schema.Tuple([Protected]),
-      recursive,
-      transform,
-      JobPayload.protected(Schema.NumberFromString),
-      Schema.Record(Schema.String, Protected),
-      Schema.declare((value): value is object => typeof value === "object")
-    ]) {
-      yield* failure(encodeJobPayload(schema, {}), "invalid-schema")
-      yield* failure(decodeJobPayload(schema, artifact("{}")), "invalid-schema")
-    }
+    yield* Effect.forEach(
+      [
+        Schema.Tuple([Protected]),
+        recursive,
+        transform,
+        JobPayload.protected(Schema.NumberFromString),
+        Schema.Record(Schema.String, Protected),
+        Schema.declare((value): value is object => typeof value === "object")
+      ],
+      (schema) =>
+        Effect.gen(function* () {
+          yield* failure(encodeJobPayload(schema, {}), "invalid-schema")
+          yield* failure(decodeJobPayload(schema, artifact("{}")), "invalid-schema")
+        }),
+      { discard: true }
+    )
   })
 )
 
@@ -889,7 +965,7 @@ const Serviced = Schema.String.pipe(
       Effect.gen(function* () {
         const { prefix } = yield* Decoding
 
-        return Number(value.slice(prefix.length))
+        return Number(Str.slice(value, prefix.length))
       })
     ),
     encode: SchemaGetter.transformEffect((value) =>
@@ -908,9 +984,9 @@ it.effect("propagates separate runtime services and snapshots artifacts before a
       Effect.provideService(Encoding, { prefix: "n:" })
     )
 
-    assert.equal(text(encoded.payloadBytes), '"n:1.5"')
+    assert.strictEqual(text(encoded.payloadBytes), '"n:1.5"')
 
-    assert.equal(
+    assert.strictEqual(
       yield* decodeJobPayload(Serviced, encoded).pipe(Effect.provideService(Decoding, { prefix: "n:" })),
       1.5
     )
@@ -929,26 +1005,26 @@ it.effect("propagates separate runtime services and snapshots artifacts before a
       })
     )
 
-    assert.equal(yield* decodeJobPayload(Snapshot, encoded), "n:1.5")
+    assert.strictEqual(yield* decodeJobPayload(Snapshot, encoded), "n:1.5")
     const first = yield* encodeJobPayload(Schema.Unknown, { value: "before" })
     first.payloadBytes.fill(0)
-    assert.equal(text(first.semanticProjectionBytes), '{"data":{"value":"before"},"protected":{}}')
+    assert.strictEqual(text(first.semanticProjectionBytes), '{"data":{"value":"before"},"protected":{}}')
     const next = yield* encodeJobPayload(Schema.Unknown, { value: "before" })
-    assert.equal(text(next.payloadBytes), '{"value":"before"}')
+    assert.strictEqual(text(next.payloadBytes), '{"value":"before"}')
   })
 )
 
 it.effect("checks the runtime array index in both codec directions", () =>
   Effect.gen(function* () {
-    const key = "x".repeat(1021)
+    const key = Str.repeat("x", 1021)
     const item = { [key]: "value" }
     const schema = Schema.Array(Schema.Struct({ [key]: Schema.String }))
-    const boundary = Array.from({ length: 10 }, () => item)
+    const boundary = Arr.makeBy(10, () => item)
     const encoded = yield* encodeJobPayload(schema, boundary)
-    assert.deepEqual(yield* decodeJobPayload(schema, encoded), boundary)
+    expect(yield* decodeJobPayload(schema, encoded)).toStrictEqual(boundary)
 
     const overlong = [...boundary, item]
     yield* failure(encodeJobPayload(schema, overlong), "schema-path-too-long")
-    yield* failure(decodeJobPayload(schema, artifact(JSON.stringify(overlong))), "schema-path-too-long")
+    yield* failure(decodeJobPayload(schema, artifact(yield* stringify(overlong))), "schema-path-too-long")
   })
 )

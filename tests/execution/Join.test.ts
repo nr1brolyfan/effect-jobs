@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest"
-import { Deferred, Effect, Fiber, Layer, Schema } from "effect"
+import { Array, Deferred, Effect, Fiber, Layer, Match, MutableRef, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { Workflow, WorkflowEngine } from "effect/workflow"
 import { Job, Jobs, Policy, Trigger } from "../../src/index.js"
@@ -59,18 +59,19 @@ it.effect("does not leave a child blocked forever behind its waiting parent on a
 it.effect("joins each queued occurrence before starting the next one on the same FIFO key", () =>
   Effect.gen(function* () {
     const policy = Policy.make("shared", { concurrency: 1, ordering: "fifo" })
-    const order: string[] = []
+    const order = MutableRef.make<ReadonlyArray<string>>([])
+    const record = (name: string) => MutableRef.updateAndGet(order, Array.append(name)).length
 
     const parent = Batch.handle(
       () => {
-        order.push("parent")
+        record("parent")
 
         return plan()
       },
       { policy }
     )
 
-    const child = Part.handle(() => Effect.sync(() => order.push("child")), { policy })
+    const child = Part.handle(() => Effect.sync(() => record("child")), { policy })
 
     yield* Trigger.upsert({
       id: "batch",
@@ -91,7 +92,7 @@ it.effect("joins each queued occurrence before starting the next one on the same
       nextWakeUp: null
     })
 
-    expect(order).toEqual(["parent", "child", "parent", "child", "parent", "child"])
+    expect(MutableRef.get(order)).toEqual(["parent", "child", "parent", "child", "parent", "child"])
   }).pipe(Effect.provide(layer))
 )
 
@@ -132,7 +133,12 @@ it.effect.each([99, 100])(
 
       const register = Process.toLayer(() =>
         WorkflowJob.execute("batch", Batch, undefined, { deadline: 100 }).pipe(
-          Effect.mapError((error) => (error._tag === "SubmissionFailed" ? error.reason : error._tag))
+          Effect.mapError((error) =>
+            Match.value(error).pipe(
+              Match.tag("SubmissionFailed", (failure) => failure.reason),
+              Match.orElse((other) => other._tag)
+            )
+          )
         )
       )
 

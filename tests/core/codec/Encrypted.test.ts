@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Cause, Effect, Exit, Layer, Schema } from "effect"
+import { Cause, Effect, Exit, Layer, Match, Number, Ref, Schema, String } from "effect"
+import { vi } from "vitest"
 import { Job, Jobs, Payload } from "../../../src/index.js"
 import { JobPayloadCodecError } from "../../../src/internal/codec/Artifact.js"
 import { canonicalBytes } from "../../../src/internal/codec/CanonicalJson.js"
@@ -75,14 +76,14 @@ describe("schema-bound local encrypted fields", () => {
         )
 
         expect(changed.semanticProjectionBytes).not.toEqual(a.semanticProjectionBytes)
-        let calls = 0
+        const calls = yield* Ref.make(0)
 
         const receipt = Job.make("receipt", { input: schema })
 
         const handler = receipt.handle((input) =>
-          Effect.sync(() => {
+          Effect.gen(function* () {
             expect(input).toEqual(value)
-            calls++
+            yield* Ref.update(calls, Number.increment)
           })
         )
 
@@ -111,7 +112,7 @@ describe("schema-bound local encrypted fields", () => {
           }).pipe(Effect.provide(live))
         )
 
-        expect(calls).toBe(1)
+        expect(yield* Ref.get(calls)).toBe(1)
       })
   )
 
@@ -128,17 +129,25 @@ describe("schema-bound local encrypted fields", () => {
           DocumentEncryption.seal({ recipient: "PRIVATE", total: "not-a-bigint" })
         )
 
-        for (const document of [
-          { ...wire.document, keyId: "unknown" },
-          { ...wire.document, tag: "bad" },
-          { ...wire.document, ciphertext: "bad" },
-          invalidDomain
-        ]) {
-          const candidate = yield* artifact(schema, { invoiceId: wire.invoiceId, document })
-          const error = yield* withKeys(Effect.flip(decodeJobPayload(schema, candidate)))
-          expect(error).toBeInstanceOf(JobPayloadCodecError)
-          expect(JSON.stringify(error)).not.toContain("PRIVATE")
-        }
+        yield* Effect.forEach(
+          [
+            { ...wire.document, keyId: "unknown" },
+            { ...wire.document, tag: "bad" },
+            { ...wire.document, ciphertext: "bad" },
+            invalidDomain
+          ],
+          (document) =>
+            Effect.gen(function* () {
+              const candidate = yield* artifact(schema, { invoiceId: wire.invoiceId, document })
+              const error = yield* withKeys(Effect.flip(decodeJobPayload(schema, candidate)))
+              expect(error).toBeInstanceOf(JobPayloadCodecError)
+
+              expect(yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(error)).not.toContain(
+                "PRIVATE"
+              )
+            }),
+          { discard: true }
+        )
 
         const wrong = yield* Effect.exit(
           decodeJobPayload(schema, encoded).pipe(Effect.provide(keysLayer(keys("one", 9))))
@@ -223,51 +232,57 @@ describe("schema-bound local encrypted fields", () => {
     () =>
       Effect.gen(function* () {
         const schema = yield* invoiceSchema
-        let seals = 0
+        const seal = vi.fn(DocumentEncryption.seal)
 
         const bound = yield* Payload.encrypted({
           schema: Document,
           codec: {
             ...DocumentEncryption,
-            seal: (value) => {
-              seals++
-
-              return DocumentEncryption.seal(value)
-            }
+            seal
           }
         })
 
         // @ts-expect-error A string total must fail domain validation before sealing.
         yield* withKeys(Effect.flip(encodeJobPayload(bound, { recipient: "x", total: "invalid" })))
-        expect(seals).toBe(0)
+        expect(seal).toHaveBeenCalledTimes(0)
 
         const error = yield* withKeys(
           Effect.flip(
             encodeJobPayload(schema, {
               ...value,
-              document: { recipient: "x".repeat(70000), total: 1n }
+              document: { recipient: String.repeat("x", 70000), total: 1n }
             })
           )
         )
 
         expect(error.reason).toBe("payload-too-large")
 
-        for (const open of [() => Effect.die("fixture defect"), () => Effect.interrupt]) {
-          const fail = yield* Payload.encrypted({
-            schema: Document,
-            codec: { ...DocumentEncryption, open }
-          })
+        yield* Effect.forEach(
+          [() => Effect.die("fixture defect"), () => Effect.interrupt],
+          (open) =>
+            Effect.gen(function* () {
+              const fail = yield* Payload.encrypted({
+                schema: Document,
+                codec: { ...DocumentEncryption, open }
+              })
 
-          const encoded = yield* withKeys(encodeJobPayload(fail, document))
+              const encoded = yield* withKeys(encodeJobPayload(fail, document))
 
-          const exit = yield* Effect.exit(decodeJobPayload(fail, encoded).pipe(Effect.provide(configured)))
+              const exit = yield* Effect.exit(
+                decodeJobPayload(fail, encoded).pipe(Effect.provide(configured))
+              )
 
-          expect(Exit.isFailure(exit)).toBe(true)
+              expect(Exit.isFailure(exit)).toBe(true)
 
-          if (Exit.isFailure(exit)) {
-            expect(Cause.hasFails(exit.cause)).toBe(false)
-          }
-        }
+              Match.value(exit).pipe(
+                Match.tag("Failure", ({ cause }) => {
+                  expect(Cause.hasFails(cause)).toBe(false)
+                }),
+                Match.orElse(() => undefined)
+              )
+            }),
+          { discard: true }
+        )
 
         const invalid = yield* Effect.exit(
           Effect.void.pipe(Effect.provide(keysLayer({ ...keys(), fingerprint: new Uint8Array(1) })))
@@ -275,9 +290,12 @@ describe("schema-bound local encrypted fields", () => {
 
         expect(Exit.isFailure(invalid)).toBe(true)
 
-        if (Exit.isFailure(invalid)) {
-          expect(Cause.squash(invalid.cause)).toBeInstanceOf(InvalidKeys)
-        }
+        Match.value(invalid).pipe(
+          Match.tag("Failure", ({ cause }) => {
+            expect(Cause.squash(cause)).toBeInstanceOf(InvalidKeys)
+          }),
+          Match.orElse(() => undefined)
+        )
       })
   )
 })
@@ -294,39 +312,40 @@ it.effect("rejects malformed or invalid opened artifacts before claim", () =>
       DocumentEncryption.seal({ recipient: "PRIVATE", total: "not-a-bigint" })
     )
 
-    for (const document of [
-      { ...wire.document, tag: "bad" },
-      { ...wire.document, ciphertext: "bad" },
-      { ...wire.document, tag: null },
-      invalidDomain
-    ]) {
-      const bad = yield* artifact(schema, { ...wire, document })
-      let calls = 0
-
-      const handler = definition.handle(() =>
-        Effect.sync(() => {
-          calls++
-        })
-      )
-
-      const live = Layer.merge(Jobs.client(definition), Jobs.worker(handler)).pipe(
-        Layer.provideMerge(TestJobs.layer)
-      )
-
-      yield* withKeys(
+    yield* Effect.forEach(
+      [
+        { ...wire.document, tag: "bad" },
+        { ...wire.document, ciphertext: "bad" },
+        { ...wire.document, tag: null },
+        invalidDomain
+      ],
+      (document) =>
         Effect.gen(function* () {
-          const id = yield* seed(definition, bad)
-          expect((yield* Jobs.drain()).started).toBe(0)
+          const bad = yield* artifact(schema, { ...wire, document })
+          const calls = yield* Ref.make(0)
 
-          expect(yield* definition.run(id).status).toMatchObject({
-            _tag: "Failed",
-            failure: "InvalidData",
-            attempt: 0
-          })
-        }).pipe(Effect.provide(live))
-      )
+          const handler = definition.handle(() => Ref.update(calls, Number.increment))
 
-      expect(calls).toBe(0)
-    }
+          const live = Layer.merge(Jobs.client(definition), Jobs.worker(handler)).pipe(
+            Layer.provideMerge(TestJobs.layer)
+          )
+
+          yield* withKeys(
+            Effect.gen(function* () {
+              const id = yield* seed(definition, bad)
+              expect((yield* Jobs.drain()).started).toBe(0)
+
+              expect(yield* definition.run(id).status).toMatchObject({
+                _tag: "Failed",
+                failure: "InvalidData",
+                attempt: 0
+              })
+            }).pipe(Effect.provide(live))
+          )
+
+          expect(yield* Ref.get(calls)).toBe(0)
+        }),
+      { discard: true }
+    )
   })
 )

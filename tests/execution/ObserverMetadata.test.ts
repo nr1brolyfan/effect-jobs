@@ -1,20 +1,38 @@
-// @effect-diagnostics unstableApiUsage:off
-import assert from "node:assert/strict"
-import { expect, it } from "@effect/vitest"
-import { Cause, Deferred, Effect, Exit, Fiber, Logger, Metric, References, Tracer } from "effect"
+import { assert, expect, it } from "@effect/vitest"
+import {
+  Array,
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Logger,
+  Match,
+  Metric,
+  MutableRef,
+  Option,
+  Record,
+  References,
+  Schema,
+  String,
+  Tracer
+} from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { Otlp, OtlpExporter } from "effect/observability"
 import { observe } from "../../src/core/Telemetry.js"
 import { decodeFrame } from "./Otlp.js"
 
+const stringify = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
+
 it.effect("keeps ambient request metadata off owned OTLP records and preserves caller context", () =>
   Effect.gen(function* () {
-    const bodies: Uint8Array[] = []
+    const bodies = MutableRef.make<ReadonlyArray<Uint8Array>>([])
 
     const transport = HttpClient.make((request) => {
-      if (request.body._tag === "Uint8Array") {
-        bodies.push(request.body.body)
-      }
+      Match.value(request.body).pipe(
+        Match.tag("Uint8Array", ({ body }) => MutableRef.update(bodies, Array.append(body))),
+        Match.orElse(() => undefined)
+      )
 
       return Effect.succeed(HttpClientResponse.fromWeb(request, new Response("{}")))
     })
@@ -68,34 +86,43 @@ it.effect("keeps ambient request metadata off owned OTLP records and preserves c
 
     expect(result).toBe(value)
     const decoder = new TextDecoder()
-    const frames = bodies.map((body) => decodeFrame(decoder.decode(body)))
+    const frames = Array.map(MutableRef.get(bodies), (body) => decodeFrame(decoder.decode(body)))
 
-    const spans = frames.flatMap(
-      (frame) =>
-        frame.resourceSpans?.flatMap((resource) => resource.scopeSpans.flatMap((scope) => scope.spans)) ?? []
+    const spans = Array.flatMap(frames, (frame) =>
+      Array.flatMap(frame.resourceSpans ?? [], (resource) =>
+        Array.flatMap(resource.scopeSpans, (scope) => scope.spans)
+      )
     )
 
-    const logs = frames.flatMap(
-      (frame) =>
-        frame.resourceLogs?.flatMap((resource) =>
-          resource.scopeLogs.flatMap((scope) => scope.logRecords ?? [])
-        ) ?? []
+    const logs = Array.flatMap(frames, (frame) =>
+      Array.flatMap(frame.resourceLogs ?? [], (resource) =>
+        Array.flatMap(resource.scopeLogs, (scope) => scope.logRecords ?? [])
+      )
     )
 
-    const metrics = frames.flatMap(
-      (frame) =>
-        frame.resourceMetrics?.flatMap((resource) =>
-          resource.scopeMetrics.flatMap((scope) => scope.metrics)
-        ) ?? []
+    const metrics = Array.flatMap(frames, (frame) =>
+      Array.flatMap(frame.resourceMetrics ?? [], (resource) =>
+        Array.flatMap(resource.scopeMetrics, (scope) => scope.metrics)
+      )
     )
 
-    const jobsSpan = spans.find((span) => span.name === "Jobs.execute")
-    const caller = spans.find((span) => span.name === "application.caller")
-    const handler = spans.find((span) => span.name === "application.handler")
-    const jobsLog = logs.find((log) => log.body?.stringValue === "effect-jobs operation completed")
-    const appLog = logs.find((log) => log.body?.stringValue === "application inside handler")
-    const jobsMetrics = metrics.filter((metric) => metric.name.startsWith("effect_jobs_"))
-    const appMetrics = metrics.filter((metric) => metric.name === "application_control")
+    const jobsSpan = Option.getOrUndefined(Array.findFirst(spans, (span) => span.name === "Jobs.execute"))
+    const caller = Option.getOrUndefined(Array.findFirst(spans, (span) => span.name === "application.caller"))
+
+    const handler = Option.getOrUndefined(
+      Array.findFirst(spans, (span) => span.name === "application.handler")
+    )
+
+    const jobsLog = Option.getOrUndefined(
+      Array.findFirst(logs, (log) => log.body?.stringValue === "effect-jobs operation completed")
+    )
+
+    const appLog = Option.getOrUndefined(
+      Array.findFirst(logs, (log) => log.body?.stringValue === "application inside handler")
+    )
+
+    const jobsMetrics = Array.filter(metrics, (metric) => String.startsWith(metric.name, "effect_jobs_"))
+    const appMetrics = Array.filter(metrics, (metric) => metric.name === "application_control")
 
     assert.ok(caller && jobsSpan && handler && jobsLog && appLog)
     expect(jobsSpan).toMatchObject({ parentSpanId: caller.spanId, traceId: caller.traceId })
@@ -106,39 +133,43 @@ it.effect("keeps ambient request metadata off owned OTLP records and preserves c
     })
 
     expect(jobsLog).toMatchObject({ spanId: jobsSpan.spanId, traceId: jobsSpan.traceId })
-    expect(JSON.stringify(handler)).toContain("SYNTHETIC_SPAN_ANNOTATION")
-    expect(JSON.stringify(handler)).toContain("SYNTHETIC_SPAN_LINK")
-    expect(JSON.stringify(appLog)).toContain("SYNTHETIC_LOG_ANNOTATION")
-    expect(JSON.stringify(appLog)).toContain("SYNTHETIC_LOG_SPAN")
-    expect(JSON.stringify(appMetrics)).toContain("SYNTHETIC_METRIC_ATTRIBUTE")
+    const handlerJson = yield* stringify(handler)
+    const appLogJson = yield* stringify(appLog)
+    expect(handlerJson).toContain("SYNTHETIC_SPAN_ANNOTATION")
+    expect(handlerJson).toContain("SYNTHETIC_SPAN_LINK")
+    expect(appLogJson).toContain("SYNTHETIC_LOG_ANNOTATION")
+    expect(appLogJson).toContain("SYNTHETIC_LOG_SPAN")
+    expect(yield* stringify(appMetrics)).toContain("SYNTHETIC_METRIC_ATTRIBUTE")
 
-    expect(jobsMetrics.map((metric) => metric.name)).toEqual(
+    expect(Array.map(jobsMetrics, (metric) => metric.name)).toEqual(
       expect.arrayContaining(["effect_jobs_operation_total", "effect_jobs_operation_duration_millis"])
     )
 
-    for (const [record, canary] of [
-      [jobsSpan, "SYNTHETIC_SPAN_ANNOTATION"],
-      [jobsSpan, "SYNTHETIC_SPAN_LINK"],
-      [jobsLog, "SYNTHETIC_LOG_ANNOTATION"],
-      [jobsLog, "SYNTHETIC_LOG_SPAN"],
-      [jobsMetrics, "SYNTHETIC_METRIC_ATTRIBUTE"]
-    ] as const) {
-      expect.soft(JSON.stringify(record)).not.toContain(canary)
-    }
+    yield* Effect.forEach(
+      [
+        [jobsSpan, "SYNTHETIC_SPAN_ANNOTATION"],
+        [jobsSpan, "SYNTHETIC_SPAN_LINK"],
+        [jobsLog, "SYNTHETIC_LOG_ANNOTATION"],
+        [jobsLog, "SYNTHETIC_LOG_SPAN"],
+        [jobsMetrics, "SYNTHETIC_METRIC_ATTRIBUTE"]
+      ] as const,
+      ([record, canary]) => Effect.map(stringify(record), (json) => expect.soft(json).not.toContain(canary)),
+      { discard: true }
+    )
 
-    for (const signal of ["resourceSpans", "resourceLogs", "resourceMetrics"] as const) {
-      const records = frames.map((frame) => frame[signal] ?? []).flat()
+    Array.forEach(["resourceSpans", "resourceLogs", "resourceMetrics"] as const, (signal) => {
+      const records = Array.flatten(Array.map(frames, (frame) => frame[signal] ?? []))
       expect(records.length).toBeGreaterThan(0)
 
-      for (const record of records) {
+      Array.forEach(records, (record) => {
         expect(record.resource?.attributes).toContainEqual({
           key: "deployment.environment",
           value: { stringValue: "synthetic-local" }
         })
-      }
-    }
+      })
+    })
 
-    expect(JSON.stringify(frames)).not.toContain(value.marker)
+    expect(yield* stringify(frames)).not.toContain(value.marker)
   })
 )
 
@@ -149,24 +180,26 @@ it.effect.each([
   Effect.gen(function* () {
     const defect = new Error("SYNTHETIC_FINALIZER_DEFECT")
     const ambient = { "request.id": "SYNTHETIC_INTERRUPTED_REQUEST" }
-    const spans: Tracer.NativeSpan[] = []
-    const logs: Array<ReturnType<typeof Logger.formatStructured.log>> = []
+    const capturedSpans = MutableRef.make<ReadonlyArray<Tracer.NativeSpan>>([])
+    const capturedLogs = MutableRef.make<ReadonlyArray<ReturnType<typeof Logger.formatStructured.log>>>([])
 
     const tracer = Tracer.make({
       span(options) {
         const span = new Tracer.NativeSpan(options)
-        spans.push(span)
+        MutableRef.update(capturedSpans, Array.append(span))
 
         return span
       }
     })
 
-    const logger = Logger.make((event) => logs.push(Logger.formatStructured.log(event)))
+    const logger = Logger.make((event) =>
+      MutableRef.update(capturedLogs, Array.append(Logger.formatStructured.log(event)))
+    )
 
     const { baseline, observed, interruptor, samples } = yield* Effect.gen(function* () {
       const run = Effect.fnUntraced(function* (instrument: boolean) {
         const entered = yield* Deferred.make<number>()
-        const finalizedBy: number[] = []
+        const finalizedBy = MutableRef.make<ReadonlyArray<number>>([])
 
         const work = Effect.gen(function* () {
           expect(yield* Metric.CurrentMetricAttributes).toBe(ambient)
@@ -178,20 +211,24 @@ it.effect.each([
             Effect.gen(function* () {
               assert.ok(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause))
               expect(yield* Metric.CurrentMetricAttributes).toBe(ambient)
-              finalizedBy.push(yield* Effect.fiberId)
+              MutableRef.update(finalizedBy, Array.append(yield* Effect.fiberId))
 
-              if (scenario.finalizerDefects) {
-                return yield* Effect.die(defect)
-              }
+              yield* Effect.when(Effect.die(defect), Effect.succeed(scenario.finalizerDefects))
             })
           )
         )
 
-        const fiber = yield* Effect.forkChild(instrument ? work.pipe(observe("Jobs.execute")) : work)
+        const fiber = yield* Effect.forkChild(
+          Match.value(instrument).pipe(
+            Match.when(true, () => work.pipe(observe("Jobs.execute"))),
+            Match.orElse(() => work)
+          )
+        )
+
         expect(yield* Deferred.await(entered)).toBe(fiber.id)
         yield* Fiber.interrupt(fiber)
         const exit = yield* Fiber.await(fiber)
-        expect(finalizedBy).toEqual([fiber.id])
+        expect(MutableRef.get(finalizedBy)).toEqual([fiber.id])
 
         return exit
       })
@@ -210,18 +247,26 @@ it.effect.each([
       Effect.provideService(Metric.CurrentMetricAttributes, ambient)
     )
 
-    for (const exit of [baseline, observed]) {
+    Array.forEach([baseline, observed], (exit) => {
       assert.ok(Exit.isFailure(exit))
       expect(Cause.interruptors(exit.cause)).toEqual(new Set([interruptor]))
 
-      expect(exit.cause.reasons.map((reason) => reason._tag)).toEqual(
-        scenario.finalizerDefects ? ["Interrupt", "Die"] : ["Interrupt"]
+      expect(Array.map(exit.cause.reasons, (reason) => reason._tag)).toEqual(
+        Match.value(scenario.finalizerDefects).pipe(
+          Match.when(true, () => ["Interrupt", "Die"]),
+          Match.orElse(() => ["Interrupt"])
+        )
       )
 
-      if (scenario.finalizerDefects) {
-        expect(exit.cause.reasons.find(Cause.isDieReason)?.defect).toBe(defect)
-      }
-    }
+      Match.value(scenario.finalizerDefects).pipe(
+        Match.when(true, () => {
+          expect(Option.getOrUndefined(Array.findFirst(exit.cause.reasons, Cause.isDieReason))?.defect).toBe(
+            defect
+          )
+        }),
+        Match.orElse(() => undefined)
+      )
+    })
 
     const fields = {
       "jobs.operation": "Jobs.execute",
@@ -230,12 +275,14 @@ it.effect.each([
       "jobs.reason_count_bucket": scenario.count
     }
 
+    const spans = MutableRef.get(capturedSpans)
+    const logs = MutableRef.get(capturedLogs)
     expect(spans).toHaveLength(1)
     const [span] = spans
     assert.ok(span?.status._tag === "Ended")
     expect(span.name).toBe("Jobs.execute")
     expect(span.status.exit).toEqual(Exit.void)
-    expect(Object.fromEntries(span.attributes)).toEqual(fields)
+    expect(Record.fromEntries(span.attributes)).toEqual(fields)
     expect(logs).toHaveLength(1)
 
     expect(logs[0]).toMatchObject({
@@ -256,7 +303,7 @@ it.effect.each([
       ])
     )
 
-    const recorded = JSON.stringify({ logs, samples })
+    const recorded = yield* stringify({ logs, samples })
     expect(recorded).not.toContain(defect.message)
     expect(recorded).not.toContain(ambient["request.id"])
   })

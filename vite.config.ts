@@ -49,7 +49,7 @@ export default {
   lint: {
     ...oxlint,
     ignorePatterns: ["**/dist/**", ".agents/**"],
-    jsPlugins: ["@gregdev/oxlint-plugin-padding-lines"],
+    jsPlugins: ["@gregdev/oxlint-plugin-padding-lines", "./tools/lint/Functional.ts"],
     rules: {
       ...oxlint.rules,
       "typescript/consistent-type-assertions": ["error", { assertionStyle: "never" }],

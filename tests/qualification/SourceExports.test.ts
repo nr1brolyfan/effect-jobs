@@ -1,3 +1,4 @@
+import { Array, Record } from "effect"
 import { describe, expect, it } from "vitest"
 import repository from "../../package.json" with { type: "json" }
 import { publicModules } from "../../scripts/SourceExports.ts"
@@ -23,7 +24,9 @@ describe("public export source mapping", () => {
       }
     ])
 
-    expect(Object.fromEntries(publicModules(repository).map((entry) => [entry.name, entry.source]))).toEqual({
+    expect(
+      Record.fromEntries(Array.map(publicModules(repository), (entry) => [entry.name, entry.source] as const))
+    ).toEqual({
       index: "src/index.ts",
       testing: "src/TestJobs.ts",
       workflow: "src/WorkflowJob.ts",
@@ -50,9 +53,9 @@ describe("public export source mapping", () => {
   })
 
   it("rejects private/wildcard subpaths and divergent declaration targets", () => {
-    for (const subpath of ["./postgresql/PostgreSqlJobs", "./*", "./../Job"]) {
+    Array.forEach(["./postgresql/PostgreSqlJobs", "./*", "./../Job"], (subpath) => {
       expect(() => publicModules(manifest(target, subpath))).toThrow()
-    }
+    })
 
     expect(() => publicModules(manifest({ ...target, types: "./dist/Job.d.ts" }))).toThrow()
     expect(() => publicModules(manifest({ ...target, default: target.import }))).toThrow()

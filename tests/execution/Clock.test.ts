@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest"
-import { Deferred, Effect, Fiber, Layer, Schema, Stream } from "effect"
+import { Array as Arr, Deferred, Effect, Fiber, Layer, Match, Ref, Schema, Stream, String } from "effect"
 import { TestClock } from "effect/testing"
 import { Job, Jobs, Policy, Retry } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
@@ -60,7 +60,7 @@ it.effect("does not let a large FIFO backlog hide eligible work from bounded pol
   Effect.gen(function* () {
     const handler = Work.handle(Effect.succeed, {
       ordering: "fifo",
-      concurrency: { limit: 1, key: (value) => value.slice(0, 1) }
+      concurrency: { limit: 1, key: (value) => String.slice(value, 0, 1) }
     })
 
     yield* Work.submit("a", { delay: "3 days" })
@@ -155,27 +155,35 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const handler = Work.handle(
-        (input) => {
-          if (input === "private") {
-            return Effect.die(new Error("provider secret"))
-          }
-
-          if (input === "busy") {
-            return Effect.fail(new Job.Transient({ retryAfter: "1 minute" }))
-          }
-
-          return Effect.fail("Fault" as const)
-        },
-        { retry: Retry.make((context) => (context.attempt === 1 ? Retry.after("2 seconds") : Retry.stop)) }
+        (input) =>
+          Match.value(input).pipe(
+            Match.when("private", () => Effect.die(new Error("provider secret"))),
+            Match.when("busy", () => Effect.fail(new Job.Transient({ retryAfter: "1 minute" }))),
+            Match.orElse(() => Effect.fail("Fault" as const))
+          ),
+        {
+          retry: Retry.make((context) =>
+            Match.value(context.attempt).pipe(
+              Match.when(1, () => Retry.after("2 seconds")),
+              Match.orElse(() => Retry.stop)
+            )
+          )
+        }
       )
 
       const defect = yield* Work.submit("private")
       const busy = yield* Work.submit("busy")
       const domain = yield* Work.submit("fail")
       yield* drain(handler)
-      expect(yield* Effect.flip(defect.await)).toMatchObject({ _tag: "RunFailed", reason: "Defected" })
+
+      expect(yield* Effect.flip(defect.await)).toMatchObject({
+        _tag: "RunFailed",
+        reason: "Defected"
+      })
+
       const events = yield* Stream.runCollect(defect.events)
-      expect(JSON.stringify(events)).not.toMatch(/provider secret|private/)
+      const serialized = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(events)
+      expect(serialized).not.toMatch(/provider secret|private/)
       expect((yield* busy.status).availableAt).toBe(60_000)
       expect((yield* domain.status).availableAt).toBe(2_000)
       yield* TestClock.adjust(2_000)
@@ -232,7 +240,7 @@ it.effect("renews leases, interrupts active cancellation, and keeps progress wit
     expect(yield* Deferred.isDone(stopped)).toBe(true)
     expect((yield* handle.status)._tag).toBe("Cancelled")
 
-    expect((yield* Stream.runCollect(handle.events)).map((event) => event.action)).toEqual([
+    expect(Arr.map(yield* Stream.runCollect(handle.events), (event) => event.action)).toEqual([
       "Submitted",
       "Claimed",
       "Progress",
@@ -282,17 +290,13 @@ it.effect(
   "separates the priority queue from per-key FIFO, including a delayed head and independent keys",
   () =>
     Effect.gen(function* () {
-      const order: Array<string> = []
+      const order = yield* Ref.make<ReadonlyArray<string>>([])
 
-      const handler = Work.handle(
-        (value) =>
-          Effect.sync(() => {
-            order.push(value)
-
-            return value
-          }),
-        { concurrency: { limit: 1, key: (value) => value.slice(0, 1) }, ordering: "fifo", queue: "mail" }
-      )
+      const handler = Work.handle((value) => Effect.as(Ref.update(order, Arr.append(value)), value), {
+        concurrency: { limit: 1, key: (value) => String.slice(value, 0, 1) },
+        ordering: "fifo",
+        queue: "mail"
+      })
 
       yield* Work.submit("a1", { delay: 1_000 })
       yield* Work.submit("a2", { priority: 10 })
@@ -303,10 +307,10 @@ it.effect(
       expect((yield* drain(handler)).started).toBe(0)
       yield* admin.resume("mail", { key: "release", actor: "on-call", reason: "restored" })
       yield* drain(handler, { capacity: 1 }, { limit: 4 })
-      expect(order).toEqual(["c1", "b1"])
+      expect(yield* Ref.get(order)).toEqual(["c1", "b1"])
       yield* TestClock.adjust(1000)
       yield* drain(handler, { capacity: 1 }, { limit: 4 })
-      expect(order).toEqual(["c1", "b1", "a1", "a2"])
+      expect(yield* Ref.get(order)).toEqual(["c1", "b1", "a1", "a2"])
     }).pipe(Effect.provide(layer))
 )
 

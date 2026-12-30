@@ -1,17 +1,20 @@
-import assert from "node:assert/strict"
 import { inspect } from "node:util"
-import { expect, it } from "@effect/vitest"
+import { assert, expect, it } from "@effect/vitest"
 import {
+  Array as Arr,
   Deferred,
   Effect,
   Exit,
   Fiber,
   Layer,
+  Match,
   Metric,
+  MutableRef,
   Option,
   Scheduler,
   Schema,
   Stream,
+  String as Str,
   Tracer
 } from "effect"
 import { TestClock } from "effect/testing"
@@ -33,14 +36,28 @@ const Process = Workflow.make("Process", {
   error: Schema.String
 })
 
-const worker = Work.handle((id) => (id < 0 ? Effect.fail("Rejected" as const) : Effect.succeed(id + 1)), {
-  retention: { success: 0, failure: 0 }
-})
+const worker = Work.handle(
+  (id) =>
+    Match.value(id).pipe(
+      Match.when(
+        (n) => n < 0,
+        () => Effect.fail("Rejected" as const)
+      ),
+      Match.orElse((n) => Effect.succeed(n + 1))
+    ),
+  {
+    retention: { success: 0, failure: 0 }
+  }
+)
 
 const register = Process.toLayer((payload) =>
   WorkflowJob.execute("convert", Work, payload.id, { deadline: 1_000 }).pipe(
     Effect.mapError((error) =>
-      typeof error === "string" ? error : error._tag === "RunFailed" ? error.reason : error._tag
+      Match.value(error).pipe(
+        Match.when(Match.string, (message) => message),
+        Match.tag("RunFailed", (failure) => failure.reason),
+        Match.orElse((failure) => failure._tag)
+      )
     )
   )
 )
@@ -72,19 +89,25 @@ const cleanup = Effect.flatMap(Jobs.Admin, (admin) => admin.cleanup({ limit: 100
 )
 
 const wait = Effect.fnUntraced(function* (id: string, state: "Complete" | "Suspended") {
-  while (true) {
-    const result = yield* Process.poll(id)
+  const result = yield* Effect.suspend(() => Process.poll(id)).pipe(
+    Effect.repeat({
+      until: (current) =>
+        Match.value(
+          Option.isSome(current) && (current.value._tag === state || current.value._tag === "Complete")
+        ).pipe(
+          Match.when(true, () => Effect.succeed(true)),
+          Match.orElse(() => Effect.as(Effect.yieldNow, false))
+        )
+    })
+  )
 
-    if (Option.isSome(result) && result.value._tag === state) {
-      return result.value
+  return yield* Option.match(
+    Option.filter(result, (value) => value._tag === state),
+    {
+      onSome: (value) => Effect.succeed(value),
+      onNone: () => Effect.die(new Error("Workflow completed before the expected suspension"))
     }
-
-    if (Option.isSome(result) && result.value._tag === "Complete") {
-      return yield* Effect.die(new Error("Workflow completed before the expected suspension"))
-    }
-
-    yield* Effect.yieldNow
-  }
+  )
 })
 
 const start = Effect.fnUntraced(function* (id: number) {
@@ -97,12 +120,12 @@ const start = Effect.fnUntraced(function* (id: number) {
 it.effect(
   "keeps the deferred token and encoded receipt out of traces during suspension, delivery and replay",
   () => {
-    const spans: Array<Tracer.NativeSpan> = []
+    const spans = MutableRef.make<ReadonlyArray<Tracer.NativeSpan>>([])
 
     const tracer = Tracer.make({
       span(options) {
         const span = new Tracer.NativeSpan(options)
-        spans.push(span)
+        MutableRef.update(spans, Arr.append(span))
 
         return span
       }
@@ -124,16 +147,18 @@ it.effect(
       expect((yield* WorkflowJob.dispatch()).delivered).toBe(1)
       yield* wait(id, "Complete")
       expect(yield* Process.execute({ id: 42 })).toBe(1)
-      const names = spans.map((span) => span.name)
+      const names = Arr.map(MutableRef.get(spans), (span) => span.name)
       expect(names).toEqual(expect.arrayContaining(["WorkflowJob.execute", "WorkflowJob.dispatch"]))
-      expect(names.some((name) => name.startsWith("WorkflowEngine.deferred"))).toBe(false)
+      expect(Arr.some(names, Str.startsWith("WorkflowEngine.deferred"))).toBe(false)
       const metrics = yield* Metric.snapshot
 
       expect(
-        metrics.find((metric) => metric.id === "effect_jobs_workflow_delivered_total")?.state
+        Option.getOrUndefined(
+          Arr.findFirst(metrics, (metric) => metric.id === "effect_jobs_workflow_delivered_total")
+        )?.state
       ).toMatchObject({ count: 1 })
 
-      const signals = inspect({ spans, metrics }, { depth: null })
+      const signals = inspect({ spans: MutableRef.get(spans), metrics }, { depth: null })
       expect(signals).not.toContain(notification.token)
       expect(signals).not.toContain("PRIVATE_")
     }).pipe(
@@ -218,22 +243,28 @@ it.effect("resumes through two durable steps and replays after the first result 
 
 it.effect.each(["retained", "purged"])("replays the same %s rejection under Activity.retry", (state) =>
   Effect.gen(function* () {
-    const attempts: Array<number> = []
+    const attempts = MutableRef.make<ReadonlyArray<number>>([])
 
     const step = Process.toLayer((payload) =>
       WorkflowJob.execute("convert", Work, payload.id).pipe(
         Effect.tapError(() =>
           Effect.gen(function* () {
             const attempt = yield* Activity.CurrentAttempt
-            attempts.push(attempt)
+            MutableRef.update(attempts, Arr.append(attempt))
 
-            if (state === "purged" && attempt === 1) {
-              expect(yield* cleanup).toBe(1)
-            }
+            yield* Effect.when(
+              Effect.map(cleanup, (removed) => expect(removed).toBe(1)),
+              Effect.succeed(state === "purged" && attempt === 1)
+            )
           })
         ),
         Activity.retry({ times: 1 }),
-        Effect.mapError((error) => (typeof error === "string" ? error : error._tag))
+        Effect.mapError((error) =>
+          Match.value(error).pipe(
+            Match.when(Match.string, (message) => message),
+            Match.orElse((failure) => failure._tag)
+          )
+        )
       )
     )
 
@@ -242,10 +273,17 @@ it.effect.each(["retained", "purged"])("replays the same %s rejection under Acti
       expect((yield* Jobs.drain()).started).toBe(1)
       yield* WorkflowJob.dispatch()
       yield* wait(execution, "Complete")
-      expect(attempts).toEqual([1, 2])
+      expect(MutableRef.get(attempts)).toEqual([1, 2])
       expect(yield* Effect.flip(Process.execute({ id: -3 }))).toBe("Rejected")
       expect((yield* Jobs.drain()).started).toBe(0)
-      expect(yield* cleanup).toBe(state === "purged" ? 0 : 1)
+
+      expect(yield* cleanup).toBe(
+        Match.value(state).pipe(
+          Match.when("purged", () => 0),
+          Match.orElse(() => 1)
+        )
+      )
+
       expect(yield* rows).toEqual([])
     }).pipe(Effect.provide(step))
   }).pipe(Effect.provide(layer))
@@ -272,12 +310,15 @@ it.effect.each([
         release: (address, token, receipt) => {
           const release = client.storage.release(address, token, receipt)
 
-          return receipt && state === "Running"
-            ? Deferred.succeed(consuming, undefined).pipe(
+          return Match.value(Boolean(receipt) && state === "Running").pipe(
+            Match.when(true, () =>
+              Deferred.succeed(consuming, undefined).pipe(
                 Effect.andThen(Deferred.await(proceed)),
                 Effect.andThen(release)
               )
-            : release
+            ),
+            Match.orElse(() => release)
+          )
         }
       }
     } satisfies Jobs.Client["Service"]
@@ -290,12 +331,21 @@ it.effect.each([
     const steps = Process.toLayer((payload) => {
       const failure = WorkflowJob.execute("first", Work, -1, { priority: 1 })
       const pending = WorkflowJob.execute("second", Work, payload.id)
-      const branches = state === "Queued" ? ([failure, pending] as const) : ([pending, failure] as const)
+
+      const branches = Match.value(state).pipe(
+        Match.when("Queued", () => [failure, pending] as const),
+        Match.orElse(() => [pending, failure] as const)
+      )
 
       return Effect.all(branches, { concurrency: "unbounded" }).pipe(
         Effect.provideService(Scheduler.MaxOpsBeforeYield, ops),
         Effect.map(([first, second]) => first + second),
-        Effect.mapError((error) => (typeof error === "string" ? error : error._tag))
+        Effect.mapError((error) =>
+          Match.value(error).pipe(
+            Match.when(Match.string, (message) => message),
+            Match.orElse((failure) => failure._tag)
+          )
+        )
       )
     })
 
@@ -304,32 +354,38 @@ it.effect.each([
       expect(yield* rows).toHaveLength(2)
       expect((yield* Jobs.drain({ limit: 1 })).started).toBe(1)
 
-      const drain =
-        state === "Running"
-          ? yield* Effect.forkChild(Jobs.drain().pipe(Effect.provide(Jobs.worker(sibling))))
-          : undefined
+      const drain = yield* Effect.when(
+        Effect.forkChild(Jobs.drain().pipe(Effect.provide(Jobs.worker(sibling)))).pipe(
+          Effect.tap(Deferred.await(entered))
+        ),
+        Effect.succeed(state === "Running")
+      )
 
-      if (drain) {
-        yield* Deferred.await(entered)
-      }
+      const status = Effect.map(
+        rows,
+        (runs) => Option.getOrUndefined(Arr.findFirst(runs, (run) => run.priority === 0))?._tag
+      )
 
-      const status = Effect.map(rows, (runs) => runs.find((run) => run.priority === 0)?._tag)
       expect(yield* status).toBe(state)
       expect((yield* WorkflowJob.dispatch()).delivered).toBe(1)
 
-      if (drain) {
-        yield* Deferred.await(consuming)
-        yield* Deferred.succeed(proceed, undefined)
-      }
+      yield* Option.match(drain, {
+        onNone: () => Effect.void,
+        onSome: () => Effect.andThen(Deferred.await(consuming), Deferred.succeed(proceed, undefined))
+      })
 
       yield* wait(execution, "Complete")
       expect(yield* Effect.flip(Process.execute({ id: 12 }))).toBe("Rejected")
 
-      if (drain) {
-        expect(yield* status).toBe("CancelRequested")
-        yield* Deferred.succeed(finish, 13)
-        yield* Fiber.join(drain)
-      }
+      yield* Option.match(drain, {
+        onNone: () => Effect.void,
+        onSome: (fiber) =>
+          Effect.gen(function* () {
+            expect(yield* status).toBe("CancelRequested")
+            yield* Deferred.succeed(finish, 13)
+            yield* Fiber.join(fiber)
+          })
+      })
 
       expect(yield* status).toBe("Cancelled")
       expect((yield* Jobs.drain()).started).toBe(0)
@@ -357,7 +413,11 @@ it.effect(
       assert.ok(page.next !== null)
       expect(yield* pending).toHaveLength(2)
       expect((yield* WorkflowJob.dispatch({ limit: 1, after: page.next })).delivered).toBe(1)
-      yield* Effect.all([WorkflowJob.dispatch(), WorkflowJob.dispatch()], { concurrency: "unbounded" })
+
+      yield* Effect.all([WorkflowJob.dispatch(), WorkflowJob.dispatch()], {
+        concurrency: "unbounded"
+      })
+
       yield* wait(one, "Complete")
       yield* wait(two, "Complete")
       expect(yield* Effect.flip(Process.execute({ id: -1 }))).toBe("Rejected")
@@ -382,29 +442,36 @@ it.effect("propagates workflow interruption without cancelling a suspended step 
 
 it.effect("expires a parked step and compensates once after a failed workflow", () =>
   Effect.gen(function* () {
-    const compensations: Array<number> = []
+    const compensations = MutableRef.make<ReadonlyArray<number>>([])
 
     const timed = Process.toLayer((payload) =>
       Effect.gen(function* () {
         yield* Process.withCompensation(Effect.succeed(payload.id), (id) =>
           Effect.sync(() => {
-            compensations.push(id)
+            MutableRef.update(compensations, Arr.append(id))
           })
         )
 
         return yield* WorkflowJob.execute("convert", Work, payload.id, { deadline: 500 })
-      }).pipe(Effect.mapError((error) => (error instanceof Jobs.RunFailed ? error.reason : "unexpected")))
+      }).pipe(
+        Effect.mapError((error) =>
+          Match.value(error).pipe(
+            Match.when(Match.instanceOf(Jobs.RunFailed), (failure) => failure.reason),
+            Match.orElse(() => "unexpected")
+          )
+        )
+      )
     )
 
     yield* Effect.gen(function* () {
       const execution = yield* start(7)
-      expect(compensations).toEqual([])
+      expect(MutableRef.get(compensations)).toEqual([])
       yield* TestClock.adjust(500)
       expect((yield* Jobs.drain()).recovered).toBe(1)
       yield* WorkflowJob.dispatch()
       yield* wait(execution, "Complete")
       expect(yield* Effect.flip(Process.execute({ id: 7 }))).toBe("Expired")
-      expect(compensations).toEqual([7])
+      expect(MutableRef.get(compensations)).toEqual([7])
     }).pipe(Effect.provide(timed))
   }).pipe(Effect.provide(layer))
 )
@@ -412,7 +479,7 @@ it.effect("expires a parked step and compensates once after a failed workflow", 
 it.effect("reconciles an unacknowledged submission without running the activity twice", () =>
   Effect.gen(function* () {
     const client = yield* Jobs.Client
-    let submissions = 0
+    const submissions = MutableRef.make(0)
 
     const offline = {
       ...client,
@@ -421,7 +488,7 @@ it.effect("reconciles an unacknowledged submission without running the activity 
         transaction: (body) =>
           client.storage.transaction(body).pipe(
             Effect.andThen(() => {
-              submissions++
+              MutableRef.getAndIncrement(submissions)
 
               return Effect.fail(new Jobs.StorageError({ operation: "transaction", outcome: "Unknown" }))
             })
@@ -435,7 +502,7 @@ it.effect("reconciles an unacknowledged submission without running the activity 
       yield* WorkflowJob.dispatch()
       yield* wait(execution, "Complete")
       expect(yield* Process.execute({ id: 9 })).toBe(10)
-      expect(submissions).toBe(1)
+      expect(MutableRef.get(submissions)).toBe(1)
       expect(yield* rows).toHaveLength(1)
     }).pipe(Effect.provide(register), Effect.provideService(Jobs.Client, offline))
   }).pipe(Effect.provide(layer))
@@ -453,7 +520,10 @@ it.effect.each(["address", "result"])("retains evidence of a conflicting receipt
     yield* DurableDeferred.succeed(other, {
       token: DurableDeferred.Token.make(item.token),
       value: {
-        id: mismatch === "address" ? globalThis.crypto.randomUUID() : item.id,
+        id: Match.value(mismatch).pipe(
+          Match.when("address", () => "00000000-0000-4000-8000-000000000001"),
+          Match.orElse(() => item.id)
+        ),
         name: Work.name,
         version: 1,
         state: "Succeeded",

@@ -1,6 +1,5 @@
-import assert from "node:assert/strict"
-import { expect, it } from "@effect/vitest"
-import { Effect, Layer, Metric, Schema } from "effect"
+import { assert, expect, it } from "@effect/vitest"
+import { Array as Arr, Effect, Layer, Metric, Option, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { Job, Jobs } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
@@ -52,26 +51,43 @@ it.effect(
       })
 
       const mail = yield* admin.diagnostics({ queue: "mail" })
-      expect(mail).toMatchObject({ inspected: 4, depth: 3, due: 1, unsupported: null, waitingForChildren: 0 })
-      expect(JSON.stringify(first)).not.toContain("PRIVATE_")
+
+      expect(mail).toMatchObject({
+        inspected: 4,
+        depth: 3,
+        due: 1,
+        unsupported: null,
+        waitingForChildren: 0
+      })
+
+      const stringify = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
+      expect(yield* stringify(first)).not.toContain("PRIVATE_")
       expect((yield* batch.status)._tag).toBe("WaitingForChildren")
 
-      for (const options of [
-        { limit: 0 },
-        { limit: 501 },
-        { after: -1 },
-        { after: 1, publish: true },
-        { queue: "mail", publish: true }
-      ]) {
-        expect((yield* Effect.flip(admin.diagnostics(options)))._tag).toBe("Invalid")
-      }
+      yield* Effect.forEach(
+        [
+          { limit: 0 },
+          { limit: 501 },
+          { after: -1 },
+          { after: 1, publish: true },
+          { queue: "mail", publish: true }
+        ],
+        (options) =>
+          Effect.gen(function* () {
+            expect((yield* Effect.flip(admin.diagnostics(options)))._tag).toBe("Invalid")
+          }),
+        { discard: true }
+      )
 
       const samples = yield* Metric.snapshot
-      const gauge = (id: string) => samples.find((sample) => sample.id === `effect_jobs_${id}`)?.state
+
+      const gauge = (id: string) =>
+        Option.getOrUndefined(Arr.findFirst(samples, (sample) => sample.id === `effect_jobs_${id}`))?.state
+
       expect(gauge("diagnostics_saturated")).toMatchObject({ value: 1 })
       expect(gauge("queue_depth")).toMatchObject({ value: 1 })
       expect(gauge("oldest_pending_millis")).toMatchObject({ value: 1000 })
-      expect(JSON.stringify(samples)).not.toContain("PRIVATE_")
+      expect(yield* stringify(samples)).not.toContain("PRIVATE_")
     }).pipe(
       Effect.provide(layer),
       Effect.provideService(Metric.MetricRegistry, new Map()),

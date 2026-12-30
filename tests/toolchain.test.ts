@@ -2,7 +2,9 @@ import { spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { expect, it } from "vitest"
+import * as Arr from "effect/Array"
+import * as Str from "effect/String"
+import { expect, it, onTestFinished } from "vitest"
 
 const root = fileURLToPath(new URL("../", import.meta.url))
 
@@ -11,43 +13,35 @@ const probe = (source: string, tool: "tsc" | "oxlint") => {
   mkdirSync(temporaryRoot, { recursive: true })
   const directory = mkdtempSync(join(temporaryRoot, "probe-"))
 
-  try {
-    const file = join(directory, "probe.ts")
-    const project = join(directory, "tsconfig.json")
-    writeFileSync(file, source)
+  onTestFinished(() => rmSync(directory, { recursive: true, force: true }))
+  const file = join(directory, "probe.ts")
+  const project = join(directory, "tsconfig.json")
+  writeFileSync(file, source)
+  writeFileSync(project, '{"extends":"../../tsconfig.json","files":["probe.ts"],"include":[]}')
 
-    writeFileSync(
-      project,
-      JSON.stringify({
-        extends: "../../tsconfig.json",
-        files: ["probe.ts"],
-        include: []
-      })
-    )
+  const commands = {
+    tsc: ["tsc", "--project", project, "--noEmit", "--pretty", "false"],
+    oxlint: ["effect-tsgo", "vp", "lint", "--tsconfig", project, "--deny-warnings", "--no-ignore", file]
+  } as const
 
-    const args =
-      tool === "tsc"
-        ? ["--project", project, "--noEmit", "--pretty", "false"]
-        : ["vp", "lint", "--tsconfig", project, "--deny-warnings", "--no-ignore", file]
+  const [command, ...args] = commands[tool]
 
-    const result = spawnSync(
-      join(root, "node_modules", ".bin", tool === "tsc" ? tool : "effect-tsgo"),
-      args,
-      {
-        cwd: root,
-        encoding: "utf8",
-        timeout: 20_000
-      }
-    )
+  const result = spawnSync(join(root, "node_modules", ".bin", command), args, {
+    cwd: root,
+    encoding: "utf8",
+    timeout: 20_000
+  })
 
-    expect(result.error).toBeUndefined()
-    expect(result.signal).toBeNull()
+  expect(result.error).toBeUndefined()
+  expect(result.signal).toBeNull()
 
-    return { status: result.status, output: result.stdout + result.stderr }
-  } finally {
-    rmSync(directory, { recursive: true, force: true })
-  }
+  return { status: result.status, output: result.stdout + result.stderr }
 }
+
+const expectDiagnostics = (output: string, rules: ReadonlyArray<string>) =>
+  Arr.forEach(rules, (rule) => {
+    expect(output, output).toContain(rule)
+  })
 
 it("accepts a properly yielded Effect with the patched compiler", () => {
   const result = probe(
@@ -89,9 +83,7 @@ it("rejects unchecked lookups, ambiguous optionals and incomplete control flow",
 
   expect(result.status).not.toBe(0)
 
-  for (const code of ["TS2322", "TS4111", "TS2375", "TS4114", "TS7029", "TS7030"]) {
-    expect(result.output, result.output).toContain(code)
-  }
+  expectDiagnostics(result.output, ["TS2322", "TS4111", "TS2375", "TS4114", "TS7029", "TS7030"])
 }, 30_000)
 
 it("rejects a floating Effect through type-aware Oxlint", () => {
@@ -122,7 +114,7 @@ it("rejects unsafe flows from any, unchecked casts and non-null assertions", () 
 
   expect(result.status).not.toBe(0)
 
-  for (const rule of [
+  expectDiagnostics(result.output, [
     "no-unsafe-assignment",
     "no-unsafe-call",
     "no-unsafe-member-access",
@@ -130,15 +122,13 @@ it("rejects unsafe flows from any, unchecked casts and non-null assertions", () 
     "no-unsafe-argument",
     "consistent-type-assertions",
     "no-non-null-assertion"
-  ]) {
-    expect(result.output, result.output).toContain(rule)
-  }
+  ])
 }, 30_000)
 
 it("rejects alternative test runners through Oxlint", () => {
   const result = probe('import "node:test"\nimport "bun:test"\n', "oxlint")
   expect(result.status).not.toBe(0)
-  expect(result.output.match(/no-restricted-imports/g)).toHaveLength(2)
+  expect(Arr.fromIterable(Str.matchAll(result.output, /no-restricted-imports/g))).toHaveLength(2)
 }, 30_000)
 
 it("rejects explicit any through Oxlint", () => {
@@ -159,14 +149,12 @@ it("rejects unsafe interpolation, default stringification, duplicate keys and re
 
   expect(result.status).not.toBe(0)
 
-  for (const rule of [
+  expectDiagnostics(result.output, [
     "restrict-template-expressions",
     "no-base-to-string",
     "no-dupe-keys",
     "no-unnecessary-condition"
-  ]) {
-    expect(result.output, result.output).toContain(rule)
-  }
+  ])
 }, 30_000)
 
 it("rejects an empty Effect pipe and a Promise returned from Effect.sync", () => {
@@ -182,21 +170,169 @@ it("rejects an empty Effect pipe and a Promise returned from Effect.sync", () =>
   expect(result.output).toContain("lazy-promise-in-effect-sync")
 }, 30_000)
 
-it("allows intentional loops and primitive labels", () => {
+it("rejects imperative control flow and mutation", () => {
   const result = probe(
     `export function read(next: () => number) {
+       let count = 0
+       const values: number[] = []
+
        while (true) {
-         const count = next()
+         count = next()
+         values.push(count)
 
          if (count > 0) {
-           return \`count=\${count} ready=\${count > 1}\`
+           return count > 1 ? values : []
          }
        }
      }`,
     "oxlint"
   )
 
+  expect(result.status).not.toBe(0)
+  expect(result.output).toContain("no-loop")
+  expect(result.output).toContain("no-let")
+  expect(result.output).toContain("no-if")
+  expect(result.output).toContain("no-ternary")
+  expect(result.output).toContain("no-mutation")
+  expect(result.output).toContain("no-mutating-method")
+}, 30_000)
+
+it("rejects throwing, promises, unsafe reads, runtime calls and node assertions", () => {
+  const result = probe(
+    `import { Effect, Option } from "effect"
+     import { getOrThrow as extract } from "effect/Result"
+     import assert from "node:assert/strict"
+     export const dynamic = import("node:assert")
+     export const required: unknown = require("assert/strict")
+     export const run = async (item: Option.Option<string>): Promise<string | null> => {
+       try {
+         assert(extract)
+         await Promise.resolve()
+         return Effect.runSync(Effect.succeed(Option["getOrThrow"](item)))
+       } finally {
+         throw new Error()
+       }
+     }`,
+    "oxlint"
+  )
+
+  expect(result.status).not.toBe(0)
+  expect(Arr.fromIterable(Str.matchAll(result.output, /effect-jobs\(no-node-assert\)/g))).toHaveLength(3)
+  expect(result.output).toContain("async-function")
+  expect(result.output).toContain("no-restricted-globals")
+  expect(result.output).toContain("no-restricted-types")
+  expect(result.output).toContain("no-await")
+  expect(result.output).toContain("no-try")
+  expect(result.output).toContain("no-throw")
+  expect(result.output).toContain("no-run-effect")
+  expect(result.output).toContain("no-domain-null")
+  expect(Arr.fromIterable(Str.matchAll(result.output, /effect-jobs\(no-unsafe-get\)/g))).toHaveLength(2)
+}, 30_000)
+
+it("detects renamed destructuring, collection methods and elapsed time", () => {
+  const result = probe(
+    `import { Option as O } from "effect"
+     import * as H from "effect/HashMap"
+     export const { getOrThrowWith: extract } = O
+     export const lookup = H.getUnsafe
+     export const { parse: decode } = JSON
+     export const { env: config } = process
+     export const { random: jitter } = Math
+     export const { Promise: P } = globalThis
+     export const start = performance.now()
+     export const last = (xs: number[]) => xs["at"](-1)
+     export const add = (xs: number[]) => xs["push"](1)`,
+    "oxlint"
+  )
+
+  expect(result.status).not.toBe(0)
+
+  expectDiagnostics(result.output, [
+    "no-unsafe-get",
+    "no-global-time",
+    "prefer-collection",
+    "no-mutating-method"
+  ])
+
+  expect(Arr.fromIterable(Str.matchAll(result.output, /effect-jobs\(no-global-alias\)/g))).toHaveLength(4)
+  expect(Arr.fromIterable(Str.matchAll(result.output, /effect-jobs\(no-unsafe-get\)/g))).toHaveLength(2)
+}, 30_000)
+
+it("checks Effect APIs in generators and standalone code", () => {
+  const result = probe(
+    `import { Effect, Schema } from "effect"
+     export const parse = Schema.decodeUnknownSync(Schema.String)
+     export const random = Math.random()
+     export const now = Date.now()
+     export const program = Effect.gen(function* () {
+       const raw = Schema.encodeSync(Schema.String)("value")
+       const json = JSON.stringify(raw)
+       const id = globalThis.crypto.randomUUID()
+
+       return yield* Effect.succeed([json, id].map((s) => s.trim()))
+     })`,
+    "oxlint"
+  )
+
+  expect(result.status).not.toBe(0)
+  expect(result.output).toContain("schema-sync)")
+  expect(result.output).toContain("schema-sync-in-effect")
+  expect(result.output).toContain("global-json-in-effect")
+  expect(result.output).toContain("global-random")
+  expect(result.output).toContain("global-date")
+  expect(result.output).toContain("crypto-random-uuid-in-effect")
+  expect(result.output).toContain("prefer-effect-array")
+  expect(result.output).toContain("prefer-effect-string")
+}, 30_000)
+
+it("allows Effect methods, primitive labels and one explained exception", () => {
+  const result = probe(
+    `import { Array as A, Effect, Fiber, Order, Schema, String as Str } from "effect"
+     export const ordered = A.sort([2, 1], Order.Number)
+     export const host = (api: { getUnsafe: () => string }) => api.getUnsafe()
+     export const prefix = Str.slice("abc", 0, 1)
+     export const waiting = Fiber.await
+     export const parse = Schema.decodeUnknownResult(Schema.String)
+     export const label = (count: number) => \`count=\${count} ready=\${count > 1}\`
+
+     export const foreign = () => {
+       // oxlint-disable-next-line effect-jobs/no-throw -- Reproduce a synchronous failure from the host.
+       throw new Error("host")
+     }
+
+     export const read = Effect.try({ try: foreign, catch: () => "foreign" })`,
+    "oxlint"
+  )
+
   expect(result.status, result.output).toBe(0)
+}, 30_000)
+
+it("requires a reason and a single rule on the next line", () => {
+  const result = probe(
+    `// oxlint-disable-next-line effect-jobs/no-if
+     if (Math.PI) {
+       // oxlint-disable-next-line effect-jobs/no-throw, effect-jobs/no-if -- Too broad.
+       throw new Error()
+     }`,
+    "oxlint"
+  )
+
+  expect(result.status).not.toBe(0)
+  expect(result.output).toContain("require-disable-reason")
+}, 30_000)
+
+it("rejects blanket and stale exceptions", () => {
+  const unused = probe(
+    `// oxlint-disable-next-line effect-jobs/no-throw -- This line no longer throws.
+     export const value = 1`,
+    "oxlint"
+  )
+
+  expect(unused.status).not.toBe(0)
+  expect(unused.output).toContain("Unused oxlint-disable directive")
+  const blanket = probe("/* oxlint-disable */\nthrow new Error()", "oxlint")
+  expect(blanket.status).not.toBe(0)
+  expect(blanket.output).toContain("no-abusive-eslint-disable")
 }, 30_000)
 
 it("rejects silent suppressions and switches missing a union member", () => {
@@ -214,6 +350,7 @@ it("rejects silent suppressions and switches missing a union member", () => {
   )
 
   expect(result.status).not.toBe(0)
-  expect(result.output.match(/typescript\(ban-ts-comment\)/g)).toHaveLength(2)
+  expect(Arr.fromIterable(Str.matchAll(result.output, /typescript\(ban-ts-comment\)/g))).toHaveLength(2)
   expect(result.output).toContain("switch-exhaustiveness-check")
+  expect(result.output).toContain("no-switch")
 }, 30_000)

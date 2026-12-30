@@ -1,37 +1,47 @@
-import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
+import { it } from "@effect/vitest"
+import { Array, Boolean, Console, Effect, Number as Num, String } from "effect"
 import { Run } from "effect-jobs"
-import { test } from "vitest"
+import { assert } from "vitest"
 
-const theme = await readFile(new URL("../../../playground/src/ui/Theme.stylex.ts", import.meta.url), "utf8")
+const loadColor = Effect.gen(function* () {
+  const theme = yield* Effect.promise(() =>
+    readFile(new URL("../../../playground/src/ui/Theme.stylex.ts", import.meta.url), "utf8")
+  )
 
-// Source literals let the contrast checks run before foundation has
-// installed React/StyleX. These checks do not qualify compilation or DOM behavior.
-const palette = new Map<string, string>()
+  // Source literals let the contrast checks run before foundation has
+  // installed React/StyleX. These checks do not qualify compilation or DOM behavior.
+  const palette = new Map<string, string>()
 
-for (const [, name, hex] of theme.matchAll(/(\w+):\s*"(#[0-9a-f]{6})"/g)) {
-  assert(name && hex)
-  palette.set(name, hex)
-}
+  Array.forEach(String.matchAll(theme, /(\w+):\s*"(#[0-9a-f]{6})"/g), ([, name, hex]) => {
+    assert(name && hex)
+    palette.set(name, hex)
+  })
 
-const color = (name: string) => {
-  const hex = palette.get(name)
-  assert(hex, `Missing theme color: ${name}`)
+  const color = (name: string) => {
+    const hex = palette.get(name)
+    assert(hex, `Missing theme color: ${name}`)
 
-  return hex
-}
+    return hex
+  }
 
-const tones = ["completed", "active", "pending", "warning", "failure", "paused", "cancelled"]
+  Array.forEach(Run.State.literals, (state) => {
+    assert(String.includes(theme, `${state}:`), state)
+  })
 
-for (const state of Run.State.literals) {
-  assert(theme.includes(`${state}:`), state)
-}
+  return color
+})
+
+const tones = ["completed", "active", "pending", "warning", "failure", "paused", "cancelled"] as const
 
 const luminance = (hex: string) => {
   const linear = (offset: number) => {
-    const channel = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255
+    const channel = Number.parseInt(String.slice(hex, offset, offset + 2), 16) / 255
 
-    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+    return Boolean.match(channel <= 0.04045, {
+      onTrue: () => channel / 12.92,
+      onFalse: () => ((channel + 0.055) / 1.055) ** 2.4
+    })
   }
 
   return linear(1) * 0.2126 + linear(3) * 0.7152 + linear(5) * 0.0722
@@ -44,24 +54,35 @@ const contrast = (foreground: string, background: string) => {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
 }
 
-test("small semantic and state text has at least 4.5:1 contrast on supported surfaces", () => {
-  for (const surface of ["canvas", "surface", "raised"]) {
-    for (const text of ["text", "muted", ...tones]) {
-      const ratio = contrast(color(text), color(surface))
-      assert.ok(ratio >= 4.5, `${text} on ${surface}: ${ratio.toFixed(2)}:1`)
-    }
-  }
+it.live("small semantic and state text has at least 4.5:1 contrast on supported surfaces", () =>
+  Effect.gen(function* () {
+    const color = yield* loadColor
 
-  assert.ok(contrast(color("accentText"), color("accent")) >= 4.5)
-  assert.ok(contrast(color("accentText"), color("completed")) >= 4.5)
+    Array.forEach(["canvas", "surface", "raised"], (surface) => {
+      Array.forEach(["text", "muted", ...tones], (text) => {
+        const ratio = contrast(color(text), color(surface))
+        assert.ok(ratio >= 4.5, `${text} on ${surface}: ${ratio.toFixed(2)}:1`)
+      })
+    })
 
-  console.log(
-    `Minimum state contrast on badge surface: ${Math.min(...tones.map((state) => contrast(color(state), color("surface")))).toFixed(2)}:1`
-  )
-})
+    assert.ok(contrast(color("accentText"), color("accent")) >= 4.5)
+    assert.ok(contrast(color("accentText"), color("completed")) >= 4.5)
 
-test("focus indication has at least 3:1 contrast against each supported dark surface", () => {
-  for (const surface of ["canvas", "surface", "raised"]) {
-    assert.ok(contrast(color("focus"), color(surface)) >= 3)
-  }
-})
+    yield* Console.log(
+      `Minimum state contrast on badge surface: ${Array.min(
+        Array.map(tones, (state) => contrast(color(state), color("surface"))),
+        Num.Order
+      ).toFixed(2)}:1`
+    )
+  })
+)
+
+it.live("focus indication has at least 3:1 contrast against each supported dark surface", () =>
+  Effect.gen(function* () {
+    const color = yield* loadColor
+
+    Array.forEach(["canvas", "surface", "raised"], (surface) => {
+      assert.ok(contrast(color("focus"), color(surface)) >= 3)
+    })
+  })
+)

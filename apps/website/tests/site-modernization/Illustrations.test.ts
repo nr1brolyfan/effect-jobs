@@ -1,3 +1,4 @@
+import { Array, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { maximum, presentation } from "../../src/components/docs/VisualState.js"
 import { drainTrace } from "../../src/components/docs/WorkerDrainTrace.js"
@@ -5,24 +6,27 @@ import { frames, stateOf } from "../../src/components/landing/Storyboard.js"
 
 describe("landing storyboard contracts", () => {
   it("bounds execution to two slots and never assigns a slot twice", () => {
-    for (const frame of frames) {
-      const active = frame.filter((value) => stateOf(value) === "Running")
+    Array.forEach(frames, (frame) => {
+      const active = Array.filter(frame, (value) => stateOf(value) === "Running")
       expect(active.length).toBeLessThanOrEqual(2)
       expect(new Set(active).size).toBe(active.length)
       expect(frame).toHaveLength(4)
-    }
+    })
   })
 
   it("persists the illustrated retry delay before a second claim and finishes finitely", () => {
-    expect(frames.slice(4, 9).map((frame) => frame[1])).toEqual(Array(5).fill("Retrying"))
+    expect(Array.map(Array.take(Array.drop(frames, 4), 5), (frame) => frame[1])).toEqual(
+      Array.makeBy(5, () => "Retrying")
+    )
+
     expect(frames[9][1]).toBe("Running:0")
-    expect(frames.at(-1)).toEqual(Array(4).fill("Succeeded"))
+    expect(Option.getOrUndefined(Array.last(frames))).toEqual(Array.makeBy(4, () => "Succeeded"))
 
     // No terminal completion is depicted as becoming Active again.
-    for (let job = 0; job < 4; job++) {
-      const completed = frames.findIndex((frame) => frame[job] === "Succeeded")
-      expect(frames.slice(completed).every((frame) => frame[job] === "Succeeded")).toBe(true)
-    }
+    Array.forEach(Array.range(0, 3), (job) => {
+      const completed = Array.dropWhile(frames, (frame) => frame[job] !== "Succeeded")
+      expect(Array.every(completed, (frame) => frame[job] === "Succeeded")).toBe(true)
+    })
   })
 })
 
@@ -34,17 +38,22 @@ describe("documentation illustration contracts", () => {
       workers: 3
     })
 
-    expect(frames[1]?.workers.map((worker) => worker.packets)).toEqual(
-      Array.from({ length: 3 }, () => [{ kind: "recover", text: "≤16 leases" }])
-    )
+    expect(
+      Option.getOrUndefined(
+        Option.map(Array.get(frames, 1), (frame) => Array.map(frame.workers, (worker) => worker.packets))
+      )
+    ).toEqual(Array.makeBy(3, () => [{ kind: "recover", text: "≤16 leases" }]))
 
     expect(frames[2]).toMatchObject({ pending: 88, recovered: 24, expired: 0, active: 0 })
     expect(peak).toBe(24)
-    expect(frames.at(-1)).toMatchObject({ pending: 40, completed: 48, active: 0 })
+    expect(Option.getOrUndefined(Array.last(frames))).toMatchObject({ pending: 40, completed: 48, active: 0 })
 
-    const claimed = frames.flatMap((frame) =>
-      frame.workers.flatMap((worker) =>
-        worker.packets.filter((packet) => packet.kind === "claim").map((packet) => packet.text)
+    const claimed = Array.flatMap(frames, (frame) =>
+      Array.flatMap(frame.workers, (worker) =>
+        Array.map(
+          Array.filter(worker.packets, (packet) => packet.kind === "claim"),
+          (packet) => packet.text
+        )
       )
     )
 
@@ -53,20 +62,20 @@ describe("documentation illustration contracts", () => {
   })
 
   it("confirmed rollback exposes neither record nor a claimable job", () => {
-    for (const step of [3, maximum("transaction")]) {
+    Array.forEach([3, maximum("transaction")], (step) => {
       const view = presentation("transaction", step, "rollback")
       expect(view.labels["order"]).toBe("—")
       expect(view.labels["job"]).toBe("—")
       expect(view.labels["workerState"]).toBe("No job")
       expect(view.nodes["worker"]).toBe(false)
       expect(view.result).toBe("rollback")
-    }
+    })
   })
 
   it("a worker cannot claim staged transaction data", () => {
-    for (const step of [0, 1, 2, 3]) {
+    Array.forEach([0, 1, 2, 3], (step) => {
       expect(presentation("transaction", step, "commit").nodes["worker"]).toBe(false)
-    }
+    })
 
     expect(presentation("transaction", 4, "commit").labels["workerState"]).toBe("Claimed")
   })

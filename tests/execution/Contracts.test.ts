@@ -1,19 +1,25 @@
 import { expect, it } from "@effect/vitest"
-import { Effect, Layer, Schema, Stream } from "effect"
+import { Array, Effect, Layer, Number, Schema, Stream, String } from "effect"
 import { TestClock } from "effect/testing"
 import { Job, Jobs, Retry } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
 
 const Sum = Job.make("Sum", { input: Schema.Array(Schema.Int), success: Schema.Int })
 const Empty = Job.make("Empty")
-const SumV2 = Job.make("Sum", { version: 2, input: Schema.String, success: Schema.NumberFromString })
+
+const SumV2 = Job.make("Sum", {
+  version: 2,
+  input: Schema.String,
+  success: Schema.NumberFromString
+})
+
 const Negative = Job.make("Negative", { error: Schema.Literal("Rejected") })
 
 const Arithmetic = Jobs.make("Arithmetic").pipe(Jobs.add(Sum), Jobs.add(SumV2), Jobs.add(Negative))
 const App = Jobs.make("App").pipe(Jobs.add(Arithmetic), Jobs.add(Empty))
 
 const handlers = Arithmetic.handlers(
-  Sum.handle((input) => Effect.succeed(input.reduce((sum, n) => sum + n, 0))),
+  Sum.handle((input) => Effect.succeed(Number.sumAll(input))),
   SumV2.handle((input) => Effect.succeed(input.length)),
   Negative.handle(() => Effect.fail("Rejected" as const))
 )
@@ -45,13 +51,13 @@ it.effect(
       expect((yield* Effect.flip(SumV2.run(a.id).status))._tag).toBe("NotFound")
       expect((yield* Effect.flip(Sum.run("garbage").status))._tag).toBe("NotFound")
       const events = yield* Stream.runCollect(a.events)
-      expect(events.map((event) => event.state)).toEqual(["Queued", "Running", "Succeeded"])
-      expect(yield* Stream.runCollect(a.eventsAfter(1))).toEqual(events.slice(1))
+      expect(Array.map(events, (event) => event.state)).toEqual(["Queued", "Running", "Succeeded"])
+      expect(yield* Stream.runCollect(a.eventsAfter(1))).toEqual(Array.drop(events, 1))
       expect(yield* Stream.runCollect(a.eventsAfter(3))).toEqual([])
       expect((yield* Effect.flip(Stream.runCollect(a.eventsAfter(4))))._tag).toBe("Invalid")
       const admin = yield* Jobs.Admin
       const failures = yield* Stream.runCollect(admin.runs({ job: Negative, status: "Failed" }))
-      expect(failures.map((item) => item.id)).toEqual([failed.id])
+      expect(Array.map(failures, (item) => item.id)).toEqual([failed.id])
     }).pipe(Effect.provide(layer))
 )
 
@@ -61,6 +67,7 @@ it.effect(
     Effect.gen(function* () {
       const input = [7]
       const a = yield* Sum.submit(input, { delay: "3 days", key: "tenant:1", priority: 1 })
+      // oxlint-disable-next-line effect-jobs/no-mutation -- Change the caller's array to verify submission took a snapshot.
       input[0] = 4
       const retry = yield* Sum.submit([7], { key: "tenant:1", priority: 10 })
       expect(a.id).toBe(retry.id)
@@ -80,17 +87,19 @@ it.effect("rejects malformed or oversized submissions before any write", () =>
       Sum.submit([0.5]),
       Sum.submit([], { key: "" }),
       Sum.submit([], { priority: Infinity }),
-      Sum.submit([], { metadata: { note: "x".repeat(4096) } }),
+      Sum.submit([], { metadata: { note: String.repeat("x", 4096) } }),
       Sum.submit([], { deadline: 0 }),
       Sum.submit([], { delay: "1 nano" }),
       Sum.submit([], { delay: "-1 seconds" }),
       Sum.submit([], { delay: 50, deadline: 25 }),
-      SumV2.submit("💥".repeat(20_000))
+      SumV2.submit(String.repeat("💥", 20_000))
     ]
 
-    for (const effect of invalid) {
-      expect((yield* Effect.flip(effect))._tag).toBe("Invalid")
-    }
+    yield* Effect.forEach(
+      invalid,
+      (effect) => Effect.map(Effect.flip(effect), (error) => expect(error._tag).toBe("Invalid")),
+      { discard: true }
+    )
 
     const admin = yield* Jobs.Admin
     expect(yield* Stream.runCollect(admin.runs())).toEqual([])
@@ -124,7 +133,7 @@ it.effect("requires a transaction when configured and rolls back a caught integr
     const successful = yield* Jobs.transaction(Empty.submit())
     const admin = yield* Jobs.Admin
     const rows = yield* Stream.runCollect(admin.runs())
-    expect(rows.map((row) => row.id)).toEqual([original.id, successful.id])
+    expect(Array.map(rows, (row) => row.id)).toEqual([original.id, successful.id])
   }).pipe(Effect.provide(layer))
 )
 
@@ -146,7 +155,7 @@ it.effect("rolls a nested scope back independently and rejects a handle outside 
 
     const admin = yield* Jobs.Admin
     const rows = yield* Stream.runCollect(admin.runs())
-    expect(rows.map((row) => row.id)).toEqual(pair)
+    expect(Array.map(rows, (row) => row.id)).toEqual(pair)
     const sameName = Job.make("Empty")
     expect((yield* Effect.flip(sameName.submit()))._tag).toBe("Invalid")
 
@@ -210,12 +219,17 @@ it.effect("fails installation for duplicate bindings, invalid policies or unsupp
       Jobs.worker(Job.make("invalid:job").handle(() => Effect.void))
     ]
 
-    for (const worker of layers) {
-      const error = yield* Effect.flip(
-        Jobs.drain().pipe(Effect.provide(worker.pipe(Layer.provide(TestJobs.layer))))
-      )
+    yield* Effect.forEach(
+      layers,
+      (worker) =>
+        Effect.gen(function* () {
+          const error = yield* Effect.flip(
+            Jobs.drain().pipe(Effect.provide(worker.pipe(Layer.provide(TestJobs.layer))))
+          )
 
-      expect(error._tag).toBe("Invalid")
-    }
+          expect(error._tag).toBe("Invalid")
+        }),
+      { discard: true }
+    )
   })
 )
