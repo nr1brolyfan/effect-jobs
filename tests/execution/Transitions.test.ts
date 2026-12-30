@@ -9,8 +9,8 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as TestClock from "effect/testing/TestClock"
-import { Job, Jobs } from "../../src/index.js"
-import * as TestJobs from "../../src/TestJobs.js"
+import { Job, Jobs } from "../../src/index.ts"
+import * as TestJobs from "../../src/TestJobs.ts"
 
 const Work = Job.make("Model")
 

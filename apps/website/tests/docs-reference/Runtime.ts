@@ -5,8 +5,8 @@ import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { assert } from "vitest"
-import { first } from "../../examples/docs/orders/First.js"
-import { Report, ReportWorker, request, Stock } from "../../examples/docs/ReportWorkflow.js"
+import { first } from "../../examples/docs/orders/First.ts"
+import { Report, ReportWorker, request, Stock } from "../../examples/docs/ReportWorkflow.ts"
 
 const catalog = Jobs.make("Reports").pipe(Jobs.add(Report), Jobs.add(Stock))
 const local = Layer.merge(Jobs.client(catalog), ReportWorker).pipe(Layer.provide(TestJobs.layer))

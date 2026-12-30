@@ -2,9 +2,9 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
-import { Job, Jobs, Retry, Trigger } from "../../src/index.js"
-import type { Run } from "../../src/index.js"
-import * as WorkflowJob from "../../src/WorkflowJob.js"
+import { Job, Jobs, Retry, Trigger } from "../../src/index.ts"
+import type { Run } from "../../src/index.ts"
+import * as WorkflowJob from "../../src/WorkflowJob.ts"
 
 class Mailer extends Context.Service<Mailer, { readonly send: (id: string) => Effect.Effect<number> }>()(
   "test/Mailer"

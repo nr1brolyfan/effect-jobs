@@ -7,24 +7,24 @@ const file = (filename: string, source = "") => ({ filename, source })
 
 it("allows a service to use a store contract and an adapter to supply queries", () => {
   checkSources([
-    file("src/core/Worker.ts", 'import type { Service } from "./Store.js"'),
+    file("src/core/Worker.ts", 'import type { Service } from "./Store.ts"'),
     file("src/core/Store.ts", 'import * as Effect from "effect/Effect"'),
     file("src/storage/Queries.ts"),
-    file("src/Postgres.ts", 'import "drizzle-orm/pg-core"; import "./storage/Queries.js"'),
+    file("src/Postgres.ts", 'import "drizzle-orm/pg-core"; import "./storage/Queries.ts"'),
     file("apps/example/src/Worker.ts", 'import "effect-jobs/postgres"'),
     file("tests/suite.test.ts", 'import { it } from "@effect/vitest"; it.live("test", () => job)')
   ])
 })
 
 it.each([
-  ["src/core/Worker.ts", 'export * from "../storage/Engine.js"', "src/storage/Engine.ts"],
-  ["src/core/Store.ts", 'import type { Client } from "./Client.js"', "src/core/Client.ts"],
-  ["src/storage/Engine.ts", 'import("./Memory.js")', "src/storage/Memory.ts"],
-  ["src/storage/Family.ts", 'import "../core/Job.js"', "src/core/Job.ts"],
-  ["src/storage/Queries.ts", 'import type { Service } from "./Client.js"', "src/storage/Client.ts"],
-  ["src/storage/Client.ts", 'import "../core/Model.js"', "src/core/Model.ts"],
-  ["src/Postgres.ts", 'import "./drizzle/SqliteTables.js"', "src/drizzle/SqliteTables.ts"],
-  ["src/Sqlite.ts", 'export type T = import("./Postgres.js").T', "src/Postgres.ts"]
+  ["src/core/Worker.ts", 'export * from "../storage/Engine.ts"', "src/storage/Engine.ts"],
+  ["src/core/Store.ts", 'import type { Client } from "./Client.ts"', "src/core/Client.ts"],
+  ["src/storage/Engine.ts", 'import("./Memory.ts")', "src/storage/Memory.ts"],
+  ["src/storage/Family.ts", 'import "../core/Job.ts"', "src/core/Job.ts"],
+  ["src/storage/Queries.ts", 'import type { Service } from "./Client.ts"', "src/storage/Client.ts"],
+  ["src/storage/Client.ts", 'import "../core/Model.ts"', "src/core/Model.ts"],
+  ["src/Postgres.ts", 'import "./drizzle/SqliteTables.ts"', "src/drizzle/SqliteTables.ts"],
+  ["src/Sqlite.ts", 'export type T = import("./Postgres.ts").T', "src/Postgres.ts"]
 ])("rejects a forbidden edge from %s", (source, code, target) => {
   expect(() => checkSources([file(source, code), file(target)])).toThrow(/dependency|depends on/)
 })
@@ -32,7 +32,7 @@ it.each([
 it("checks intermediate modules even when reached only through a type re-export", () => {
   expect(() =>
     checkSources([
-      file("src/core/Worker.ts", 'export type * from "./Bridge.js"'),
+      file("src/core/Worker.ts", 'export type * from "./Bridge.ts"'),
       file("src/core/Bridge.ts", 'import type { Sql } from "drizzle-orm"')
     ])
   ).toThrow(/Bridge\.ts.*drizzle-orm/)
@@ -50,7 +50,7 @@ it.each([
   ["src/Sqlite.ts", 'db["transaction"](body)'],
   ["src/storage/Queries.ts", "interface Service { withTransaction(): void }"],
   ["src/Postgres.ts", 'import "effect/testing"'],
-  ["apps/demo/src/Main.ts", 'import "../../../src/index.js"'],
+  ["apps/demo/src/Main.ts", 'import "../../../src/index.ts"'],
   ["packages/demo/src/index.ts", 'import "vitest"'],
   ["examples/test.ts", 'import "effect-jobs/dist/index.js"'],
   ["tests/check.ts", 'const test = await import("node:test")'],

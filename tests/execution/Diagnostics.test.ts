@@ -6,8 +6,8 @@ import * as Metric from "effect/Metric"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as TestClock from "effect/testing/TestClock"
-import { Job, Jobs } from "../../src/index.js"
-import * as TestJobs from "../../src/TestJobs.js"
+import { Job, Jobs } from "../../src/index.ts"
+import * as TestJobs from "../../src/TestJobs.ts"
 
 const Work = Job.make("Work", { input: Schema.String, queue: "mail" })
 const Batch = Job.make("Batch", { success: Schema.Array(Schema.Void) })

@@ -3,11 +3,11 @@ import * as Boolean from "effect/Boolean"
 import * as Effect from "effect/Effect"
 import * as Match from "effect/Match"
 import * as Order from "effect/Order"
-import type * as Model from "../core/Model.js"
-import type * as Policy from "../core/Policy.js"
-import * as Telemetry from "../core/Telemetry.js"
-import { maximum } from "../core/Time.js"
-import * as Queries from "./Queries.js"
+import type * as Model from "../core/Model.ts"
+import type * as Policy from "../core/Policy.ts"
+import * as Telemetry from "../core/Telemetry.ts"
+import { maximum } from "../core/Time.ts"
+import * as Queries from "./Queries.ts"
 
 const initial = (rule: Policy.Rule, now: number): Queries.Meter => ({
   id: rule.id,

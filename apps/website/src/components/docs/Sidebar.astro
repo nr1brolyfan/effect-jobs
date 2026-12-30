@@ -1,8 +1,8 @@
 ---
 import * as stylex from "@stylexjs/stylex"
 import referenceGroups from "../../content/docs/reference/module-navigation.json"
-import { guides } from "./Navigation.js"
-import { styles } from "./ShellStyles.js"
+import { guides } from "./Navigation.ts"
+import { styles } from "./ShellStyles.ts"
 
 const current = Astro.url.pathname.replace(/\/$/, "")
 const gettingStarted = current === "/docs"

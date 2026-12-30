@@ -6,7 +6,7 @@ import { it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as String from "effect/String"
 import { assert, expect } from "vitest"
-import { runQualification } from "./Runner.js"
+import { runQualification } from "./Runner.ts"
 
 it.live("ordinary child exits retain numeric status and both output streams", () =>
   Effect.gen(function* () {

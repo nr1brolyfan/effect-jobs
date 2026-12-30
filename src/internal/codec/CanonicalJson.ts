@@ -8,7 +8,7 @@ import * as Order from "effect/Order"
 import * as Record from "effect/Record"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import { JobPayloadCodecError, maximumJobPayloadDepth } from "./Artifact.js"
+import { JobPayloadCodecError, maximumJobPayloadDepth } from "./Artifact.ts"
 
 const encoder = new TextEncoder()
 const encodeScalar = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown))

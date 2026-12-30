@@ -18,9 +18,9 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as Tracer from "effect/Tracer"
-import * as AlchemyJobs from "../../../src/Alchemy.js"
-import { Job, Jobs, Retry } from "../../../src/index.js"
-import * as Sqlite from "../../../src/Sqlite.js"
+import * as AlchemyJobs from "../../../src/Alchemy.ts"
+import { Job, Jobs, Retry } from "../../../src/index.ts"
+import * as Sqlite from "../../../src/Sqlite.ts"
 
 const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 class MissingInvoice extends Data.TaggedError("MissingInvoice")<{ readonly path: string }> {}

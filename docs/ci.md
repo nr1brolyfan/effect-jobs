@@ -56,6 +56,9 @@ scripts, applications and examples:
 - Import Effect modules by namespace, e.g. `import * as Effect from "effect/Effect"`.
   The language service setting `namespaceImportPackages: ["effect"]` selects
   the package for the `effecttsgo/prefer-namespace-import` lint rule.
+- Use the source extension (`.ts` or `.tsx`) for relative TypeScript imports.
+  The compiler rewrites runtime paths during emit. `scripts/Declarations.ts`
+  aligns relative declaration imports with the JavaScript shipped in `dist`.
 
 Run `node_modules/.bin/effect-tsgo vp lint --deny-warnings path/to/file.ts`
 to check an individual file. Both `bun run lint` and `bun run playground:lint`

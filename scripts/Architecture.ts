@@ -98,7 +98,7 @@ const checkLibrary = (file: string, from: Layer, specifier: string, sources: Rea
         `Forbidden dependency: ${edge}`
       ),
     onTrue: () => {
-      const path = posix.join(posix.dirname(file), String.replace(specifier, /\.js$/, ".ts"))
+      const path = posix.join(posix.dirname(file), specifier)
       assert(String.startsWith(path, "src/") && sources.has(path), `Invalid internal import: ${edge}`)
       const to = classify(path)
       const allowed: ReadonlyArray<Layer> = layers[from]

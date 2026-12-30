@@ -2,8 +2,8 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import "../../../playground/src/styles/Jobs.css"
 import { createRoot } from "react-dom/client"
-import { DateTime } from "../../../playground/src/ui/DateTime.js"
-import * as Popover from "../../../playground/src/ui/Popover.js"
+import { DateTime } from "../../../playground/src/ui/DateTime.tsx"
+import * as Popover from "../../../playground/src/ui/Popover.tsx"
 // Synthetic presentation fixture; no backend, session or private data.
 
 const instant = Date.parse("2026-10-25T00:30:00.123Z")

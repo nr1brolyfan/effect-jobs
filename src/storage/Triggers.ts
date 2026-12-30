@@ -7,11 +7,11 @@ import * as MutableRef from "effect/MutableRef"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
 import * as Predicate from "effect/Predicate"
-import { Invalid, NotFound } from "../core/Errors.js"
-import * as Schedule from "../core/Schedule.js"
-import type * as Store from "../core/Store.js"
-import * as Queries from "./Queries.js"
-import * as Records from "./Records.js"
+import { Invalid, NotFound } from "../core/Errors.ts"
+import * as Schedule from "../core/Schedule.ts"
+import type * as Store from "../core/Store.ts"
+import * as Queries from "./Queries.ts"
+import * as Records from "./Records.ts"
 
 const nextRun = (record: Schedule.Record) =>
   Boolean.match(record.paused, { onTrue: () => null, onFalse: () => record.due })

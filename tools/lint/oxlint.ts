@@ -140,8 +140,8 @@ export default {
               "alchemy/*",
               "effect/sql/*",
               "**/drizzle/**",
-              "**/Postgres.js",
-              "**/Sqlite.js",
+              "**/Postgres.ts",
+              "**/Sqlite.ts",
               "**/tests/**",
               "vitest/*",
               "@vitest/*"

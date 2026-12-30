@@ -7,11 +7,11 @@ import * as MutableRef from "effect/MutableRef"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Str from "effect/String"
-import { Payload } from "../../../src/index.js"
-import { JobPayloadCodecError } from "../../../src/internal/codec/Artifact.js"
-import { canonicalText, canonicalBytes } from "../../../src/internal/codec/CanonicalJson.js"
-import { project } from "../../../src/internal/codec/ProtectedProjection.js"
-import * as Codec from "../../../src/JobPayloadCodec.js"
+import { Payload } from "../../../src/index.ts"
+import { JobPayloadCodecError } from "../../../src/internal/codec/Artifact.ts"
+import { canonicalText, canonicalBytes } from "../../../src/internal/codec/CanonicalJson.ts"
+import { project } from "../../../src/internal/codec/ProtectedProjection.ts"
+import * as Codec from "../../../src/JobPayloadCodec.ts"
 
 it("returns recoverable canonical validation as a typed Result without throwing", () => {
   const invalid = canonicalText({ value: Infinity }, 65536, "payload-too-large")

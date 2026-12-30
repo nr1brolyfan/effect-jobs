@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import * as String from "effect/String"
-import { relations } from "./authority/Schema.js"
+import { relations } from "./authority/Schema.ts"
 
 // These identifiers and constraints are inputs to registered v1, v6 and v7
 // checksums. They belong to the application, independently of the installed ORM.

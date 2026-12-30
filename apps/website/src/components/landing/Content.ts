@@ -49,12 +49,12 @@ return yield* Jobs.drain({ limit: 20 }).pipe(
   Effect.provide(Worker)
 )`
 
-export const apiSetup = `import { Confirm } from "./shared/jobs/orders.js"
+export const apiSetup = `import { Confirm } from "./shared/jobs/orders.ts"
 
 const Client = Jobs.client(Confirm).pipe(
   Layer.provide(Postgres.layer(db))
 )`
 
-export const workerSetup = `import { Confirm } from "./shared/jobs/orders.js"
+export const workerSetup = `import { Confirm } from "./shared/jobs/orders.ts"
 
 const Store = Postgres.layer(db)`

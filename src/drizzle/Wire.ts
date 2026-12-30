@@ -7,12 +7,12 @@ import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as SqlError from "effect/sql/SqlError"
-import { StorageError } from "../core/Errors.js"
-import * as Model from "../core/Model.js"
-import * as Operation from "../core/Operation.js"
-import * as Schedule from "../core/Schedule.js"
-import { Timestamp } from "../core/Time.js"
-import * as Queries from "../storage/Queries.js"
+import { StorageError } from "../core/Errors.ts"
+import * as Model from "../core/Model.ts"
+import * as Operation from "../core/Operation.ts"
+import * as Schedule from "../core/Schedule.ts"
+import { Timestamp } from "../core/Time.ts"
+import * as Queries from "../storage/Queries.ts"
 
 const reasons = {
   ConnectionError: "Connection",

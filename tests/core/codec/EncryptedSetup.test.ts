@@ -10,10 +10,10 @@ import * as MutableRef from "effect/MutableRef"
 import * as Schema from "effect/Schema"
 import * as SchemaGetter from "effect/SchemaGetter"
 import * as String from "effect/String"
-import { Job, Jobs, Payload } from "../../../src/index.js"
-import { encryptionBoundary } from "../../../src/internal/codec/EncryptedBoundary.js"
-import { decodeJobPayload, encodeJobPayload } from "../../../src/JobPayloadCodec.js"
-import * as TestJobs from "../../../src/TestJobs.js"
+import { Job, Jobs, Payload } from "../../../src/index.ts"
+import { encryptionBoundary } from "../../../src/internal/codec/EncryptedBoundary.ts"
+import { decodeJobPayload, encodeJobPayload } from "../../../src/JobPayloadCodec.ts"
+import * as TestJobs from "../../../src/TestJobs.ts"
 
 const Envelope = Schema.Struct({ ciphertext: Schema.String, fingerprint: Schema.String })
 

@@ -13,10 +13,10 @@ import {
   jobPayloadFormatVersion,
   maximumJobPayloadBytes,
   maximumJobSemanticProjectionBytes
-} from "./internal/codec/Artifact.js"
-import type { JobPayloadEncoder, JobPayloadDecoder, EncodedJobPayload } from "./internal/codec/Artifact.js"
-import { bytesEqual, canonicalBytes, checkDecodedContainers } from "./internal/codec/CanonicalJson.js"
-import { prepareProjection, project } from "./internal/codec/ProtectedProjection.js"
+} from "./internal/codec/Artifact.ts"
+import type { JobPayloadEncoder, JobPayloadDecoder, EncodedJobPayload } from "./internal/codec/Artifact.ts"
+import { bytesEqual, canonicalBytes, checkDecodedContainers } from "./internal/codec/CanonicalJson.ts"
+import { prepareProjection, project } from "./internal/codec/ProtectedProjection.ts"
 
 const strict = { onExcessProperty: "error" } as const
 

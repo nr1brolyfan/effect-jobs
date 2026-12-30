@@ -9,11 +9,11 @@ import * as Option from "effect/Option"
 import * as Atom from "effect/reactivity/Atom"
 import * as Str from "effect/String"
 import { createElement, useEffect, useRef, useState } from "react"
-import { useVisibility } from "../illustrations/Playback.js"
-import { registerPlaybackHost } from "../illustrations/PlaybackHost.js"
-import { required } from "../illustrations/Required.js"
-import { styles } from "./LandingStyles.js"
-import { frames, explanations, stateOf, type FrameValue } from "./Storyboard.js"
+import { useVisibility } from "../illustrations/Playback.ts"
+import { registerPlaybackHost } from "../illustrations/PlaybackHost.ts"
+import { required } from "../illustrations/Required.ts"
+import { styles } from "./LandingStyles.ts"
+import { frames, explanations, stateOf, type FrameValue } from "./Storyboard.ts"
 
 registerPlaybackHost("ej-job-system")
 interface Props {

@@ -6,8 +6,8 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Ref from "effect/Ref"
 import * as TestClock from "effect/testing/TestClock"
-import { Job, Jobs } from "../../src/index.js"
-import * as Sqlite from "../../src/Sqlite.js"
+import { Job, Jobs } from "../../src/index.ts"
+import * as Sqlite from "../../src/Sqlite.ts"
 
 it.live("skips a handler when SQLite wake delays claim commit beyond the lease and recovers once", () =>
   Effect.gen(function* () {

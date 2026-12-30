@@ -9,10 +9,10 @@ import * as MutableRef from "effect/MutableRef"
 import * as Num from "effect/Number"
 import * as Option from "effect/Option"
 import type * as Scope from "effect/Scope"
-import * as Executor from "./Executor.js"
-import type * as Job from "./Job.js"
-import * as Model from "./Model.js"
-import type { Service, Ticket } from "./Store.js"
+import * as Executor from "./Executor.ts"
+import type * as Job from "./Job.ts"
+import * as Model from "./Model.ts"
+import type { Service, Ticket } from "./Store.ts"
 
 type Decoded = Effect.Success<ReturnType<typeof Executor.decode>>
 

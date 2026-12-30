@@ -10,7 +10,6 @@ import * as Option from "effect/Option"
 import * as String from "effect/String"
 import { assert } from "vitest"
 import manifest from "../package.json" with { type: "json" }
-import "../tests/postgresql/Source.ts"
 import * as Snapshot from "../tests/qualification/DrizzleSnapshot.ts"
 import strict from "../tsconfig.strict.json" with { type: "json" }
 import { scopedConsumer } from "./InstalledConsumer.ts"

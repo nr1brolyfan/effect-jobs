@@ -10,7 +10,7 @@ import * as Scheduler from "effect/Scheduler"
 import * as Stream from "effect/Stream"
 import * as Tracer from "effect/Tracer"
 import { assert, expect } from "vitest"
-import { Jobs } from "../../src/index.js"
+import { Jobs } from "../../src/index.ts"
 
 /** Force the ordering that could previously split a domain row from its job. */
 export const verify = <E, A, E2>(

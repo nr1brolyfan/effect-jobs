@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process"
-import { mkdtempDisposableSync, writeFileSync } from "node:fs"
+import { mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { it } from "@effect/vitest"
@@ -9,8 +9,29 @@ import * as Record from "effect/Record"
 import * as Schema from "effect/Schema"
 import { expect, test } from "vitest"
 import manifest from "../../package.json" with { type: "json" }
+import { rewriteDeclarations } from "../../scripts/Declarations.ts"
 import { checkGraph, parseImports } from "../../scripts/release-imports.ts"
 import { candidate, checkManifest, filename, hashes } from "../../scripts/Release.ts"
+
+test("rewrites only relative declaration imports and preserves literal types", () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "ej-declarations-"))
+  const file = join(dir.path, "index.d.ts")
+
+  writeFileSync(
+    file,
+    `/** źródło */
+export * from "./job.ts"
+export type Result = import("../store.ts").Row | "./job.ts"
+export * from "external.ts"`
+  )
+
+  rewriteDeclarations(dir.path)
+
+  expect(readFileSync(file, "utf8")).toBe(`/** źródło */
+export * from "./job.js"
+export type Result = import("../store.js").Row | "./job.ts"
+export * from "external.ts"`)
+})
 
 test("only the alpha.7 package surface is public", () => {
   checkManifest()

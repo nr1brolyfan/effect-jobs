@@ -9,8 +9,8 @@ import * as MutableRef from "effect/MutableRef"
 import * as Schema from "effect/Schema"
 import * as SchemaGetter from "effect/SchemaGetter"
 import * as TestClock from "effect/testing/TestClock"
-import { Job, Jobs } from "../../src/index.js"
-import * as TestJobs from "../../src/TestJobs.js"
+import { Job, Jobs } from "../../src/index.ts"
+import * as TestJobs from "../../src/TestJobs.ts"
 
 const fixture = (wait: Effect.Effect<void>, ready = Effect.void) => {
   const input = Schema.String.pipe(

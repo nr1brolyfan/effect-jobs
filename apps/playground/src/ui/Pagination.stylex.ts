@@ -1,6 +1,6 @@
 // Adapted from shadcn-cssinjs (MIT); see Primitives.LICENSE.
 import * as stylex from "@stylexjs/stylex"
-import { colors, typography } from "./Theme.stylex.js"
+import { colors, typography } from "./Theme.stylex.ts"
 
 export const styles = stylex.create({
   root: { display: "flex", flexWrap: "wrap", maxWidth: "100%", minWidth: 0 },

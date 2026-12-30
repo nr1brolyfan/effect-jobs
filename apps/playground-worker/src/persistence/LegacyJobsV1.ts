@@ -1,7 +1,7 @@
 // Frozen playground-v1 SQL generator from accepted base 5e17f109.
 // Historical migration bytes must never follow later library schema changes.
-import { relations } from "./authority/Schema.js"
-import { prefix } from "./LegacyJobsSchema.js"
+import { relations } from "./authority/Schema.ts"
+import { prefix } from "./LegacyJobsSchema.ts"
 
 export const migration = (schema: string): string => {
   const { jobs } = relations(schema)

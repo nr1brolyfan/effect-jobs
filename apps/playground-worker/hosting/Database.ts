@@ -7,8 +7,8 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import type * as Scope from "effect/Scope"
-import { migrate } from "../src/persistence/Setup.js"
-import { demoWorker, privateWorker, seed, services } from "../src/Storefront.js"
+import { migrate } from "../src/persistence/Setup.ts"
+import { demoWorker, privateWorker, seed, services } from "../src/Storefront.ts"
 
 export const open = Effect.fnUntraced(function* (scope: Scope.Scope, sandbox: string | null) {
   const connection = yield* Layer.buildWithScope(

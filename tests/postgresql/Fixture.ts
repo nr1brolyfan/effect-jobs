@@ -2,8 +2,8 @@ import { sql } from "drizzle-orm"
 import * as Pg from "drizzle-orm/postgres/effect"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
-import * as Postgres from "../../src/Postgres.js"
-import * as Database from "../runtime/Database.js"
+import * as Postgres from "../../src/Postgres.ts"
+import * as Database from "../runtime/Database.ts"
 
 export const database = Effect.acquireRelease(Effect.sync(Database.postgres), (instance) =>
   Effect.sync(instance.close)

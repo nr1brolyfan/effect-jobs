@@ -5,7 +5,7 @@ import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { assert } from "vitest"
-import { Job, Jobs, Trigger } from "../../src/index.js"
+import { Job, Jobs, Trigger } from "../../src/index.ts"
 
 const Dispatch = Job.make("Dispatch", { input: Schema.String, error: Schema.Literal("Failed") })
 

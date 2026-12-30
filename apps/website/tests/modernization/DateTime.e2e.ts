@@ -1,7 +1,7 @@
 import { it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { expect } from "vitest"
-import { runQualification } from "./Runner.js"
+import { runQualification } from "./Runner.ts"
 
 it.live("DateTime: canonical extraction, DST/ISO, keyboard/touch, focus, CSP and geometry", () =>
   Effect.gen(function* () {

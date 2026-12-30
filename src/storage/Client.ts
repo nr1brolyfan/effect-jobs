@@ -8,8 +8,8 @@ import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Semaphore from "effect/Semaphore"
 import * as Supervisor from "effect/Supervisor"
-import { TransactionRequired, StorageError } from "../core/Errors.js"
-import { Rollback, type Mode, type OperationError, type Service as Store } from "../core/Store.js"
+import { TransactionRequired, StorageError } from "../core/Errors.ts"
+import { Rollback, type Mode, type OperationError, type Service as Store } from "../core/Store.ts"
 
 export type Transaction = <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.Effect<A, E | OperationError, R>
 

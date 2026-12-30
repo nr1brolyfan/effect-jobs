@@ -5,8 +5,8 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import * as TestClock from "effect/testing/TestClock"
-import { Job, Jobs, Retry } from "../../src/index.js"
-import * as TestJobs from "../../src/TestJobs.js"
+import { Job, Jobs, Retry } from "../../src/index.ts"
+import * as TestJobs from "../../src/TestJobs.ts"
 
 const Work = Job.make("RetryBoundary", { error: Schema.Literal("Fault") })
 

@@ -4,8 +4,8 @@ import { BunRuntime } from "@effect/platform-bun"
 import * as Boolean from "effect/Boolean"
 import * as Effect from "effect/Effect"
 import * as String from "effect/String"
-import { createAssets } from "../src/assets/StaticAssets.js"
-import { preview } from "./Preview.js"
+import { createAssets } from "../src/assets/StaticAssets.ts"
+import { preview } from "./Preview.ts"
 
 const root = resolve(import.meta.dirname, "../..")
 const asset = (name: string) => readFileSync(resolve(root, "playground/dist", name))

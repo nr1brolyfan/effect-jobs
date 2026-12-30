@@ -1,4 +1,4 @@
-import * as Tables from "../authority/Schema.js"
+import * as Tables from "../authority/Schema.ts"
 
 export const relations = (schema: string) => ({
   ...Tables.relations(schema),

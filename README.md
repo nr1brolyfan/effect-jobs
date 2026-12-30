@@ -36,7 +36,7 @@ whitespace-separated words and allows four concurrent runs.
 ```ts
 import * as Effect from "effect/Effect"
 import { Jobs } from "effect-jobs"
-import { CountWords } from "./article.js"
+import { CountWords } from "./article.ts"
 
 export const worker = Jobs.worker(
   CountWords.handle(
@@ -56,8 +56,8 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { Jobs } from "effect-jobs"
 import * as TestJobs from "effect-jobs/testing"
-import { CountWords } from "./article.js"
-import { worker } from "./worker.js"
+import { CountWords } from "./article.ts"
+import { worker } from "./worker.ts"
 
 const services = Layer.merge(Jobs.client(CountWords), worker).pipe(
   Layer.provide(TestJobs.layer)
@@ -95,7 +95,7 @@ import { sqliteTable, text } from "drizzle-orm/sqlite-core"
 import * as Effect from "effect/Effect"
 import { type Job, Jobs } from "effect-jobs"
 import * as Sqlite from "effect-jobs/sqlite"
-import { CountWords } from "./article.js"
+import { CountWords } from "./article.ts"
 
 export const drafts = sqliteTable("drafts", {
   id: text("id").primaryKey(),
@@ -129,9 +129,9 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { Jobs } from "effect-jobs"
 import * as Sqlite from "effect-jobs/sqlite"
-import { CountWords } from "./article.js"
-import { save } from "./drafts.js"
-import { worker } from "./worker.js"
+import { CountWords } from "./article.ts"
+import { save } from "./drafts.ts"
+import { worker } from "./worker.ts"
 
 const program = Effect.gen(function* () {
   const db = yield* Db.makeWithDefaults()
@@ -180,7 +180,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { Jobs } from "effect-jobs"
 import * as Postgres from "effect-jobs/postgres"
-import { worker } from "./worker.js"
+import { worker } from "./worker.ts"
 
 export const poll = Effect.gen(function* () {
   const db = yield* Pg.makeWithDefaults()
@@ -202,9 +202,9 @@ import * as Layer from "effect/Layer"
 import { Jobs } from "effect-jobs"
 import * as AlchemyJobs from "effect-jobs/alchemy"
 import type * as Sqlite from "effect-jobs/sqlite"
-import { CountWords } from "./article.js"
-import { save } from "./drafts.js"
-import { worker } from "./worker.js"
+import { CountWords } from "./article.ts"
+import { save } from "./drafts.ts"
+import { worker } from "./worker.ts"
 
 export const initialize = (db: Sqlite.Database) =>
   Effect.gen(function* () {
@@ -236,7 +236,7 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as Workflow from "effect/workflow/Workflow"
 import * as WorkflowJob from "effect-jobs/workflow"
-import { CountWords } from "./article.js"
+import { CountWords } from "./article.ts"
 
 export const Review = Workflow.make("Review", {
   payload: { id: Schema.String, text: Schema.String },

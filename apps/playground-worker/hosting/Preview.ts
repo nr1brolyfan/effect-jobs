@@ -14,11 +14,11 @@ import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
 import * as Semaphore from "effect/Semaphore"
 import * as String from "effect/String"
-import * as Dashboard from "../src/Dashboard.js"
-import * as OriginPolicy from "../src/OriginPolicy.js"
-import { open } from "./Database.js"
-import { headers, page } from "./Page.js"
-import { secureRandom } from "./Uuid.js"
+import * as Dashboard from "../src/Dashboard.ts"
+import * as OriginPolicy from "../src/OriginPolicy.ts"
+import { open } from "./Database.ts"
+import { headers, page } from "./Page.ts"
+import { secureRandom } from "./Uuid.ts"
 
 const empty = (status: number) => new Response(null, { status, headers })
 const json = (value: unknown) => Response.json(value, { headers })

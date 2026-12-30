@@ -1,6 +1,6 @@
 import * as Pg from "drizzle-orm/postgres/effect"
 import * as Effect from "effect/Effect"
-import { orders } from "./Database.js"
+import { orders } from "./Database.ts"
 
 // #region request
 export const placeOrder = (id: string, sku: string, send: (id: string) => Effect.Effect<void, Error>) =>

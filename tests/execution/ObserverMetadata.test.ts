@@ -19,8 +19,8 @@ import * as References from "effect/References"
 import * as Schema from "effect/Schema"
 import * as String from "effect/String"
 import * as Tracer from "effect/Tracer"
-import { observe } from "../../src/core/Telemetry.js"
-import { decodeFrame } from "./Otlp.js"
+import { observe } from "../../src/core/Telemetry.ts"
+import { decodeFrame } from "./Otlp.ts"
 
 const stringify = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 

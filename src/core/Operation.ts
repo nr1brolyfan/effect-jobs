@@ -5,10 +5,10 @@ import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
-import { Conflict, Invalid, NotFound, StorageError } from "./Errors.js"
-import * as Model from "./Model.js"
-import * as Policy from "./Policy.js"
-import * as Time from "./Time.js"
+import { Conflict, Invalid, NotFound, StorageError } from "./Errors.ts"
+import * as Model from "./Model.ts"
+import * as Policy from "./Policy.ts"
+import * as Time from "./Time.ts"
 
 const auditField = Policy.Key.check(Schema.isTrimmed(), Schema.isPattern(/^[^\p{Cc}]+$/u))
 

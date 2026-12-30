@@ -62,7 +62,7 @@ const main = Effect.gen(function* () {
         const source = readFileSync(join(root, entry("index", value.types).source), "utf8")
 
         return Array.map(
-          [...String.matchAll(source, /export \* as (\w+) from "\.\/(.*)\.js"/g)],
+          [...String.matchAll(source, /export \* as (\w+) from "\.\/(.*)\.ts"/g)],
           ([, name, path]) => {
             assert(name && path, "Expected a named namespace export with a module path")
 

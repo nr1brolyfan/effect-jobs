@@ -6,8 +6,8 @@ import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
 import * as Number from "effect/Number"
 import * as Ref from "effect/Ref"
-import { Job, Jobs } from "../../src/index.js"
-import * as TestJobs from "../../src/TestJobs.js"
+import { Job, Jobs } from "../../src/index.ts"
+import * as TestJobs from "../../src/TestJobs.ts"
 
 const Work = Job.make("Verify")
 const layer = Jobs.client(Work).pipe(Layer.provide(TestJobs.layer))

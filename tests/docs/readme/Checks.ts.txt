@@ -11,10 +11,10 @@ import * as WorkflowEngine from "effect/workflow/WorkflowEngine"
 import { Jobs } from "effect-jobs"
 import * as Sqlite from "effect-jobs/sqlite"
 import * as TestJobs from "effect-jobs/testing"
-import { CountWords } from "./article.js"
-import { drafts, save } from "./drafts.js"
-import { Review, review, deliver } from "./review.js"
-import { worker } from "./worker.js"
+import { CountWords } from "./article.ts"
+import { drafts, save } from "./drafts.ts"
+import { Review, review, deliver } from "./review.ts"
+import { worker } from "./worker.ts"
 
 export function negativeTypes() {
   // @ts-expect-error The input schema requires text.

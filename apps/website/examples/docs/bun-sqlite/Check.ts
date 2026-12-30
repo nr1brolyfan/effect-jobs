@@ -9,8 +9,8 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Stream from "effect/Stream"
 import { expect } from "vitest"
-import { Confirm } from "../orders/Contracts.js"
-import { confirmation } from "../orders/First.js"
+import { Confirm } from "../orders/Contracts.ts"
+import { confirmation } from "../orders/First.ts"
 
 const orders = sqliteTable("orders", { id: text("id").primaryKey() })
 

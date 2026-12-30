@@ -23,11 +23,11 @@ import * as Array from "effect/Array"
 import * as Boolean from "effect/Boolean"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { Sample } from "./core/Diagnostics.js"
-import { Store } from "./core/Store.js"
-import * as Connection from "./drizzle/Connection.js"
-import * as Migration from "./drizzle/Migration.js"
-import * as Where from "./drizzle/Predicates.js"
+import { Sample } from "./core/Diagnostics.ts"
+import { Store } from "./core/Store.ts"
+import * as Connection from "./drizzle/Connection.ts"
+import * as Migration from "./drizzle/Migration.ts"
+import * as Where from "./drizzle/Predicates.ts"
 import {
   events,
   meters,
@@ -37,11 +37,11 @@ import {
   runs,
   signals,
   triggers
-} from "./drizzle/SqliteTables.js"
-import * as Wire from "./drizzle/Wire.js"
-import * as Queries from "./storage/Queries.js"
+} from "./drizzle/SqliteTables.ts"
+import * as Wire from "./drizzle/Wire.ts"
+import * as Queries from "./storage/Queries.ts"
 
-export type { Options } from "./drizzle/Connection.js"
+export type { Options } from "./drizzle/Connection.ts"
 interface Query extends QueryEffectHKTBase {
   readonly error: EffectDrizzleQueryError
   readonly context: never

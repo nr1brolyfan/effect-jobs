@@ -4,8 +4,8 @@ import * as Postgres from "effect-jobs/postgres"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { Confirm, Deliver, Invoice, Orders } from "./Contracts.js"
-import { invoices } from "./Database.js"
+import { Confirm, Deliver, Invoice, Orders } from "./Contracts.ts"
+import { invoices } from "./Database.ts"
 
 // #region mail
 export class Mail extends Context.Service<

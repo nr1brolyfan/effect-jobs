@@ -4,8 +4,8 @@ import * as Arr from "effect/Array"
 import * as Bool from "effect/Boolean"
 import * as Num from "effect/Number"
 import { Fragment } from "react"
-import { styles } from "./Pagination.stylex.js"
-import { Button, Icon } from "./Primitives.js"
+import { styles } from "./Pagination.stylex.ts"
+import { Button, Icon } from "./Primitives.tsx"
 
 export interface PaginationProps {
   readonly current: number

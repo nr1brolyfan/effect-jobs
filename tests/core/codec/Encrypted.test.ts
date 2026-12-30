@@ -9,12 +9,12 @@ import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
 import * as String from "effect/String"
 import { vi } from "vitest"
-import { Job, Jobs, Payload } from "../../../src/index.js"
-import { JobPayloadCodecError } from "../../../src/internal/codec/Artifact.js"
-import { canonicalBytes } from "../../../src/internal/codec/CanonicalJson.js"
-import { prepareProjection, project } from "../../../src/internal/codec/ProtectedProjection.js"
-import { encodeJobPayload, decodeJobPayload } from "../../../src/JobPayloadCodec.js"
-import * as TestJobs from "../../../src/TestJobs.js"
+import { Job, Jobs, Payload } from "../../../src/index.ts"
+import { JobPayloadCodecError } from "../../../src/internal/codec/Artifact.ts"
+import { canonicalBytes } from "../../../src/internal/codec/CanonicalJson.ts"
+import { prepareProjection, project } from "../../../src/internal/codec/ProtectedProjection.ts"
+import { encodeJobPayload, decodeJobPayload } from "../../../src/JobPayloadCodec.ts"
+import * as TestJobs from "../../../src/TestJobs.ts"
 import {
   Document,
   DocumentEncryption,
@@ -26,8 +26,8 @@ import {
   keysLayer,
   PersonalEncryption,
   PersonalKeys
-} from "./EncryptedFixture.js"
-import { seed } from "./Seed.js"
+} from "./EncryptedFixture.ts"
+import { seed } from "./Seed.ts"
 
 const document = { recipient: "PRIVATE recipient", total: 123n }
 

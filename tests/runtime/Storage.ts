@@ -19,11 +19,11 @@ import * as TestClock from "effect/testing/TestClock"
 import * as Tracer from "effect/Tracer"
 import * as Workflow from "effect/workflow/Workflow"
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine"
-import * as Model from "../../src/core/Model.js"
-import { Job, Jobs, Policy, Trigger } from "../../src/index.js"
-import * as WorkflowJob from "../../src/WorkflowJob.js"
-import * as Administration from "../execution/Administration.js"
-import * as Validation from "./Validation.js"
+import * as Model from "../../src/core/Model.ts"
+import { Job, Jobs, Policy, Trigger } from "../../src/index.ts"
+import * as WorkflowJob from "../../src/WorkflowJob.ts"
+import * as Administration from "../execution/Administration.ts"
+import * as Validation from "./Validation.ts"
 
 const Work = Job.make("Send", { input: Schema.Int, success: Schema.String, error: Schema.Literal("Failed") })
 const Batch = Job.make("Batch", { input: Schema.Array(Schema.Int), success: Schema.Array(Schema.String) })

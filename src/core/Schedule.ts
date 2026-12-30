@@ -6,10 +6,10 @@ import * as Option from "effect/Option"
 import * as Random from "effect/Random"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import { Invalid } from "./Errors.js"
-import { Count, Submission } from "./Model.js"
-import { Key } from "./Policy.js"
-import { maximum, Timestamp } from "./Time.js"
+import { Invalid } from "./Errors.ts"
+import { Count, Submission } from "./Model.ts"
+import { Key } from "./Policy.ts"
+import { maximum, Timestamp } from "./Time.ts"
 
 const interval = Timestamp.check(Schema.isGreaterThan(0))
 

@@ -1,8 +1,8 @@
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import type { CleanupOptions, CleanupReport } from "./Cleanup.js"
-import type { DiagnosticOptions, Diagnostics } from "./Diagnostics.js"
+import type { CleanupOptions, CleanupReport } from "./Cleanup.ts"
+import type { DiagnosticOptions, Diagnostics } from "./Diagnostics.ts"
 import type {
   AccessError,
   ChangeError,
@@ -12,11 +12,11 @@ import type {
   StorageError,
   SubmitError,
   TransactionRequired
-} from "./Errors.js"
-import type * as Model from "./Model.js"
-import type * as Operation from "./Operation.js"
-import type * as Schedule from "./Schedule.js"
-import type { Timestamp } from "./Time.js"
+} from "./Errors.ts"
+import type * as Model from "./Model.ts"
+import type * as Operation from "./Operation.ts"
+import type * as Schedule from "./Schedule.ts"
+import type { Timestamp } from "./Time.ts"
 
 export const Mode = Schema.Literals(["joined", "standalone"])
 export type Mode = typeof Mode.Type

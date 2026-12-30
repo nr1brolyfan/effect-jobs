@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect"
 import * as Command from "effect/cli/Command"
 import { Jobs } from "effect-jobs"
 import * as Cli from "effect-jobs/cli"
-import { authorizeOperator } from "./auth.js"
+import { authorizeOperator } from "./auth.ts"
 
 const jobs = Cli.make(Effect.gen(function* () {
   const actor = yield* authorizeOperator

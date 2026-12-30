@@ -7,8 +7,8 @@ import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as String from "effect/String"
 import * as TestClock from "effect/testing/TestClock"
-import { Job, Jobs, Retry } from "../../src/index.js"
-import * as TestJobs from "../../src/TestJobs.js"
+import { Job, Jobs, Retry } from "../../src/index.ts"
+import * as TestJobs from "../../src/TestJobs.ts"
 
 const Sum = Job.make("Sum", { input: Schema.Array(Schema.Int), success: Schema.Int })
 const Empty = Job.make("Empty")

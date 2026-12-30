@@ -5,8 +5,8 @@ import * as Postgres from "effect-jobs/postgres"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { Confirm, Invoice, Orders } from "./Contracts.js"
-import { orders } from "./Database.js"
+import { Confirm, Invoice, Orders } from "./Contracts.ts"
+import { orders } from "./Database.ts"
 
 export class OrderConflict extends Data.TaggedError("OrderConflict")<{}> {}
 

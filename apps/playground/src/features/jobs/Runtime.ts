@@ -9,7 +9,7 @@ import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { useEffect, useState } from "react"
-import * as Http from "../../integration/Http.js"
+import * as Http from "../../integration/Http.ts"
 
 const storageKey = "playground.pending"
 

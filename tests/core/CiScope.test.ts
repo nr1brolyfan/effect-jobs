@@ -1,6 +1,6 @@
 import * as Array from "effect/Array"
 import { expect, test } from "vitest"
-import { scope } from "../../scripts/CiScope.js"
+import { scope } from "../../scripts/CiScope.ts"
 
 const complete = {
   suites: ["core", "playground", "native", "website", "landing"],

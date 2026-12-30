@@ -6,8 +6,8 @@ import * as Option from "effect/Option"
 import * as Pipeable from "effect/Pipeable"
 import * as Random from "effect/Random"
 import * as Schema from "effect/Schema"
-import { Invalid } from "./Errors.js"
-import * as Time from "./Time.js"
+import { Invalid } from "./Errors.ts"
+import * as Time from "./Time.ts"
 
 export interface Context<E> {
   readonly error: E

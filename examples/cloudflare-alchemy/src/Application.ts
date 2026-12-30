@@ -3,9 +3,9 @@ import * as JobsAlchemy from "effect-jobs/alchemy"
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import * as Billing from "./Billing.js"
-import { connection } from "./Database.js"
-import { handleIssue } from "./Issue.js"
+import * as Billing from "./Billing.ts"
+import { connection } from "./Database.ts"
+import { handleIssue } from "./Issue.ts"
 
 class BillingCoordinator extends Cloudflare.DurableObject<BillingCoordinator>()(
   "BillingCoordinator",

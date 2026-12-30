@@ -1,5 +1,5 @@
-import { maxRetainedJobs } from "../../demo/Traffic.js"
-import { relations } from "./Schema.js"
+import { maxRetainedJobs } from "../../demo/Traffic.ts"
+import { relations } from "./Schema.ts"
 
 // Additive migration; historical descriptors and all retained rows remain intact.
 export const proposal = (schema: string) => {

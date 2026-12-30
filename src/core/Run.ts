@@ -1,5 +1,5 @@
 /** Public run types. Create a handle through the contract that owns its schemas. */
-export type { Run, Of, Submitted, ReadError } from "./Handle.js"
+export type { Run, Of, Submitted, ReadError } from "./Handle.ts"
 export {
   Address,
   Event,
@@ -12,4 +12,4 @@ export {
   State,
   Status,
   terminal
-} from "./Model.js"
+} from "./Model.ts"

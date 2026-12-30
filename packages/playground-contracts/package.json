@@ -9,7 +9,7 @@
   },
   "scripts": {
     "check": "tsc -p tsconfig.json",
-    "build": "tsc -p tsconfig.build.json"
+    "build": "tsc -p tsconfig.build.json && node ../../scripts/Declarations.ts"
   },
   "exports": {
     "./Jobs": {

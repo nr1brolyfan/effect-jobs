@@ -4,8 +4,8 @@ import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import { ArrowRight } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
-import { LabNode, LabPlayback, LabSlider } from "./LabUI.js"
-import { drainTrace, initialLimits, jobLabel, type Limits } from "./WorkerDrainTrace.js"
+import { LabNode, LabPlayback, LabSlider } from "./LabUI.tsx"
+import { drainTrace, initialLimits, jobLabel, type Limits } from "./WorkerDrainTrace.ts"
 import "./WorkerDrainVisual.css"
 
 const phases = { claim: "Claimed", run: "Running", finalize: "Finalizing" }

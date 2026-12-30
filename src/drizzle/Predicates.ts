@@ -20,9 +20,9 @@ import {
 import * as Array from "effect/Array"
 import * as Boolean from "effect/Boolean"
 import * as Option from "effect/Option"
-import type * as Model from "../core/Model.js"
-import type { Cursor } from "../core/Store.js"
-import type * as Queries from "../storage/Queries.js"
+import type * as Model from "../core/Model.ts"
+import type { Cursor } from "../core/Store.ts"
+import type * as Queries from "../storage/Queries.ts"
 
 type Runs = { readonly [K in keyof Model.Row | "sequence" | "space" | "owner" | "generation"]: Column }
 type Catalog = Pick<Runs, "name" | "version">

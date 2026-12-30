@@ -3,8 +3,8 @@ import * as Boolean from "effect/Boolean"
 import * as Effect from "effect/Effect"
 import * as String from "effect/String"
 import { expect } from "vitest"
-import { serveGuide } from "./Guide.js"
-import { runQualification } from "./Runner.js"
+import { serveGuide } from "./Guide.ts"
+import { runQualification } from "./Runner.ts"
 
 it.live.each([
   "site/ApiDesign",

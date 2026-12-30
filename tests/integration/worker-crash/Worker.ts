@@ -4,9 +4,9 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
-import { Jobs } from "../../../src/index.js"
-import * as Postgres from "../../../src/Postgres.js"
-import { provider } from "./Scenario.js"
+import { Jobs } from "../../../src/index.ts"
+import * as Postgres from "../../../src/Postgres.ts"
+import { provider } from "./Scenario.ts"
 
 const main = Effect.gen(function* () {
   const message: unknown = (yield* Effect.promise(() => once(process, "message")))[0]

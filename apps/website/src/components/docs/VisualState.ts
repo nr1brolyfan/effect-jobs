@@ -1,7 +1,7 @@
 import * as Boolean from "effect/Boolean"
 import * as Match from "effect/Match"
 import * as String from "effect/String"
-import { required } from "../illustrations/Required.js"
+import { required } from "../illustrations/Required.ts"
 
 export type Variant = "overview" | "transaction" | "handoff"
 export type Outcome = "commit" | "rollback"

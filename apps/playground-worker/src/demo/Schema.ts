@@ -1,5 +1,5 @@
-import { relations } from "../persistence/authority/Schema.js"
-import { maxRetainedJobs } from "./Traffic.js"
+import { relations } from "../persistence/authority/Schema.ts"
+import { maxRetainedJobs } from "./Traffic.ts"
 
 export const proposal = (schema: string) => {
   const t = relations(schema)

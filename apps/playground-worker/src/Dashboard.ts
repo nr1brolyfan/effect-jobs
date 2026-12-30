@@ -13,8 +13,8 @@ import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import { launches } from "./persistence/Setup.js"
-import { submit } from "./Storefront.js"
+import { launches } from "./persistence/Setup.ts"
+import { submit } from "./Storefront.ts"
 
 // The caller selects an isolated database before providing Jobs.Admin.
 export const read = Effect.fnUntraced(function* (sandbox: string | null, id?: string) {

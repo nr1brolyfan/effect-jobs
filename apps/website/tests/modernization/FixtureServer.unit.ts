@@ -3,7 +3,7 @@ import { it } from "@effect/vitest"
 import * as Boolean from "effect/Boolean"
 import * as Effect from "effect/Effect"
 import { assert, expect } from "vitest"
-import { serve } from "./FixtureServer.js"
+import { serve } from "./FixtureServer.ts"
 
 const requestFixture = (url: string, init?: RequestInit) =>
   // oxlint-disable-next-line effecttsgo/global-fetch -- The assertion checks the native fetch rejection type.

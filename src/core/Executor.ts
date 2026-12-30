@@ -8,11 +8,11 @@ import * as Match from "effect/Match"
 import * as Metric from "effect/Metric"
 import * as Option from "effect/Option"
 import * as SynchronizedRef from "effect/SynchronizedRef"
-import { Invalid } from "./Errors.js"
-import * as Job from "./Job.js"
-import * as Model from "./Model.js"
-import type * as Store from "./Store.js"
-import * as Telemetry from "./Telemetry.js"
+import { Invalid } from "./Errors.ts"
+import * as Job from "./Job.ts"
+import * as Model from "./Model.ts"
+import type * as Store from "./Store.ts"
+import * as Telemetry from "./Telemetry.ts"
 
 export interface Options {
   readonly id: string

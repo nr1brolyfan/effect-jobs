@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex"
-import { colors, motion, radii, shadows, spacing, typography } from "./Theme.stylex.js"
+import { colors, motion, radii, shadows, spacing, typography } from "./Theme.stylex.ts"
 
 export const styles = stylex.create({
   button: {

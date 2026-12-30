@@ -11,8 +11,8 @@ import * as Exit from "effect/Exit"
 import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import type { Client } from "./Client.js"
-import * as Codec from "./Codec.js"
+import type { Client } from "./Client.ts"
+import * as Codec from "./Codec.ts"
 import {
   type ExecutionError,
   Invalid,
@@ -20,14 +20,14 @@ import {
   StorageError,
   type SubmitError,
   TransactionRequired
-} from "./Errors.js"
-import * as Handle from "./Handle.js"
-import * as Model from "./Model.js"
-import * as Policy from "./Policy.js"
-import * as Retry from "./Retry.js"
-import * as Telemetry from "./Telemetry.js"
+} from "./Errors.ts"
+import * as Handle from "./Handle.ts"
+import * as Model from "./Model.ts"
+import * as Policy from "./Policy.ts"
+import * as Retry from "./Retry.ts"
+import * as Telemetry from "./Telemetry.ts"
 
-export type { Contract, SubmitOptions } from "./Codec.js"
+export type { Contract, SubmitOptions } from "./Codec.ts"
 
 export class Current extends Context.Service<
   Current,
@@ -52,7 +52,7 @@ export type Requirements<J extends Codec.Contract> =
   | J["success"]["EncodingServices"]
   | J["error"]["EncodingServices"]
 
-export { ChildResult } from "./Model.js"
+export { ChildResult } from "./Model.ts"
 
 /** Element schema for `failure: "collect"`. Reuses both child codecs, including transformations. */
 export const childResult = <J extends Codec.Contract>(job: J) => {

@@ -1,7 +1,7 @@
 import * as Data from "effect/Data"
 import * as Schema from "effect/Schema"
-import * as Policy from "./Policy.js"
-import { type Schedule, Timestamp } from "./Time.js"
+import * as Policy from "./Policy.ts"
+import { type Schedule, Timestamp } from "./Time.ts"
 
 export type ChildResult<S, E> = Data.TaggedEnum<{
   Succeeded: { readonly value: S }

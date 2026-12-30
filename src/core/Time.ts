@@ -8,7 +8,7 @@ import * as Num from "effect/Number"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
-import { Invalid } from "./Errors.js"
+import { Invalid } from "./Errors.ts"
 
 export const maximum = 253_402_300_799_999
 export const Timestamp = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum }))

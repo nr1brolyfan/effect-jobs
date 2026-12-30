@@ -8,8 +8,8 @@ import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as TestClock from "effect/testing/TestClock"
-import { Job, Jobs, Trigger } from "../../src/index.js"
-import * as TestJobs from "../../src/TestJobs.js"
+import { Job, Jobs, Trigger } from "../../src/index.ts"
+import * as TestJobs from "../../src/TestJobs.ts"
 
 const Refresh = Job.make("Refresh", { input: Schema.String })
 const RefreshV2 = Job.make("Refresh", { input: Schema.String, version: 2 })

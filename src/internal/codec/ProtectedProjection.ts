@@ -16,8 +16,8 @@ import {
   JobPayloadCodecError,
   maximumJobPayloadSchemaPathBytes,
   maximumProtectedJobPayloadSubtrees
-} from "./Artifact.js"
-import { encryptionBoundary } from "./EncryptedBoundary.js"
+} from "./Artifact.ts"
+import { encryptionBoundary } from "./EncryptedBoundary.ts"
 
 const marked = (ast: SchemaAST.AST) => ast.annotations?.effectJobsProtectedPayload === true
 const encoder = new TextEncoder()

@@ -1,7 +1,7 @@
 import * as Array from "effect/Array"
 import * as String from "effect/String"
 import { describe, expect, it } from "vitest"
-import * as OriginPolicy from "../../../playground-worker/src/OriginPolicy.js"
+import * as OriginPolicy from "../../../playground-worker/src/OriginPolicy.ts"
 
 const aliases = ["http://localhost:8787", "http://127.0.0.1:8787"]
 

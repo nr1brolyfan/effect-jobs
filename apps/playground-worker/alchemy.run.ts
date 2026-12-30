@@ -4,7 +4,7 @@ import * as Alchemy from "alchemy"
 import { defaultProviderMode } from "alchemy/ProviderMode"
 import { Stage } from "alchemy/Stage"
 import * as Effect from "effect/Effect"
-import Dashboard from "./edge/Worker.js"
+import Dashboard from "./edge/Worker.ts"
 
 export default Alchemy.Stack(
   "EffectJobsEdgeDemo",

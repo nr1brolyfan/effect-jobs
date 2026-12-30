@@ -1,4 +1,4 @@
-import type { Trace, TraceFrame } from "./DocsTrace.js"
+import type { Trace, TraceFrame } from "./DocsTrace.tsx"
 
 const retry: Trace = {
   title: "Durable retry simulation",

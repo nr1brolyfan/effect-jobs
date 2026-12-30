@@ -2,7 +2,7 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
-import { Job, Jobs, Retry } from "../../src/index.js"
+import { Job, Jobs, Retry } from "../../src/index.ts"
 
 class Seal extends Context.Service<Seal, {}>()("test/Seal") {}
 class Open extends Context.Service<Open, {}>()("test/Open") {}

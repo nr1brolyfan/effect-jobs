@@ -16,7 +16,7 @@ import * as Option from "effect/Option"
 import * as Record from "effect/Record"
 import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
-import { createAssets } from "../../../playground-worker/src/assets/StaticAssets.js"
+import { createAssets } from "../../../playground-worker/src/assets/StaticAssets.ts"
 
 // Expected palette is independent of renderer attributes and StyleX output.
 type ConnectionColor = readonly [step: number, color: string]

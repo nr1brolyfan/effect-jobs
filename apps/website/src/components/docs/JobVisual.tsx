@@ -6,11 +6,11 @@ import * as Match from "effect/Match"
 import * as Atom from "effect/reactivity/Atom"
 import { Braces, Database, Bot, Mail, FileText, ReceiptText, AppWindow } from "lucide-react"
 import { createElement, useId, useRef } from "react"
-import { useVisibility } from "../illustrations/Playback.js"
-import { registerPlaybackHost } from "../illustrations/PlaybackHost.js"
-import { useGeometry, connectionMap } from "./VisualGeometry.js"
-import { maximum, presentation, descriptions, type Variant, type Outcome } from "./VisualState.js"
-import { styles } from "./VisualStyles.js"
+import { useVisibility } from "../illustrations/Playback.ts"
+import { registerPlaybackHost } from "../illustrations/PlaybackHost.ts"
+import { useGeometry, connectionMap } from "./VisualGeometry.ts"
+import { maximum, presentation, descriptions, type Variant, type Outcome } from "./VisualState.ts"
+import { styles } from "./VisualStyles.ts"
 registerPlaybackHost("job-visual")
 interface Props {
   readonly variant: Variant

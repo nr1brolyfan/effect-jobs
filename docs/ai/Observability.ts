@@ -1,8 +1,8 @@
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
-import { Job, Jobs, Retry } from "../../src/index.js"
-import * as TestJobs from "../../src/TestJobs.js"
+import { Job, Jobs, Retry } from "../../src/index.ts"
+import * as TestJobs from "../../src/TestJobs.ts"
 
 export const GenerateInvoice = Job.make("GenerateInvoice", {
   input: Schema.Struct({ invoiceId: Schema.String }),

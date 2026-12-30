@@ -4,7 +4,7 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Random from "effect/Random"
 import * as Schema from "effect/Schema"
-import { Retry } from "../../src/index.js"
+import { Retry } from "../../src/index.ts"
 
 const failure = {
   error: "busy",

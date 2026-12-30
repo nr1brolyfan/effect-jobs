@@ -7,10 +7,10 @@ import * as Match from "effect/Match"
 import * as Schema from "effect/Schema"
 import * as SchemaGetter from "effect/SchemaGetter"
 import * as Str from "effect/String"
-import { Payload as JobPayload } from "../../../src/index.js"
-import { JobPayloadCodecError, type EncodedJobPayload } from "../../../src/internal/codec/Artifact.js"
-import { prepareProjection } from "../../../src/internal/codec/ProtectedProjection.js"
-import { decodeJobPayload, encodeJobPayload } from "../../../src/JobPayloadCodec.js"
+import { Payload as JobPayload } from "../../../src/index.ts"
+import { JobPayloadCodecError, type EncodedJobPayload } from "../../../src/internal/codec/Artifact.ts"
+import { prepareProjection } from "../../../src/internal/codec/ProtectedProjection.ts"
+import { decodeJobPayload, encodeJobPayload } from "../../../src/JobPayloadCodec.ts"
 
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
 const bytes = (value: string) => new TextEncoder().encode(value)

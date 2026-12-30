@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
-import * as Disposable from "../qualification/DisposablePostgres.js"
+import * as Disposable from "../qualification/DisposablePostgres.ts"
 
 /** Do not read DATABASE_URL. Only hand out credentials for the verified, loopback-only child. */
 export const postgres = () => {

@@ -5,8 +5,8 @@ import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { useRef, useState } from "react"
-import { Button, Field } from "../../ui/Primitives.js"
-import { requestKey } from "./Runtime.js"
+import { Button, Field } from "../../ui/Primitives.tsx"
+import { requestKey } from "./Runtime.ts"
 
 const reasons = {
   Retry: "Provider recovered",

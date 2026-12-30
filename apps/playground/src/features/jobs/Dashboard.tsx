@@ -8,12 +8,12 @@ import * as Schema from "effect/Schema"
 import * as String from "effect/String"
 import { Activity, RefreshCw } from "lucide-react"
 import { useState } from "react"
-import { DateTime } from "../../ui/DateTime.js"
-import { Pagination } from "../../ui/Pagination.js"
-import { Badge, Button, Field, Panel } from "../../ui/Primitives.js"
-import { stateLabels } from "../../ui/Theme.stylex.js"
-import { OperatorControls } from "./OperatorControls.js"
-import { requestKey, useDashboard } from "./Runtime.js"
+import { DateTime } from "../../ui/DateTime.tsx"
+import { Pagination } from "../../ui/Pagination.tsx"
+import { Badge, Button, Field, Panel } from "../../ui/Primitives.tsx"
+import { stateLabels } from "../../ui/Theme.stylex.ts"
+import { OperatorControls } from "./OperatorControls.tsx"
+import { requestKey, useDashboard } from "./Runtime.ts"
 
 const size = 10
 

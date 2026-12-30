@@ -1,7 +1,7 @@
 ---
 import { root } from "astro:config/server"
-import { extractExample } from "../docs/ExtractExample.js"
-import SystemIsland from "./System.js"
+import { extractExample } from "../docs/ExtractExample.ts"
+import SystemIsland from "./System.tsx"
 const examplesDirectory = new URL("./examples/docs/", root)
 // oxlint-disable-next-line effect-jobs/no-await -- Astro frontmatter resolves the submit snippet before serializing island props.
 const submitSource = await extractExample("ReportWorkflow.ts", "submit", examplesDirectory)

@@ -3,10 +3,10 @@ import * as Effect from "effect/Effect"
 import * as Metric from "effect/Metric"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import * as Model from "./Model.js"
-import { Name } from "./Policy.js"
-import * as Telemetry from "./Telemetry.js"
-import { Timestamp } from "./Time.js"
+import * as Model from "./Model.ts"
+import { Name } from "./Policy.ts"
+import * as Telemetry from "./Telemetry.ts"
+import { Timestamp } from "./Time.ts"
 
 export type DiagnosticOptions = typeof DiagnosticOptions.Type
 export const DiagnosticOptions = Schema.Struct({

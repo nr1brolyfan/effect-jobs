@@ -4,11 +4,11 @@ import * as Effect from "effect/Effect"
 import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { Conflict } from "../core/Errors.js"
-import * as Model from "../core/Model.js"
-import { canonicalText } from "../internal/codec/CanonicalJson.js"
-import * as Queries from "./Queries.js"
-import * as Records from "./Records.js"
+import { Conflict } from "../core/Errors.ts"
+import * as Model from "../core/Model.ts"
+import { canonicalText } from "../internal/codec/CanonicalJson.ts"
+import * as Queries from "./Queries.ts"
+import * as Records from "./Records.ts"
 
 const children = (q: Queries.Service, id: string) => q.find({ parentId: id, limit: 1_001 })
 

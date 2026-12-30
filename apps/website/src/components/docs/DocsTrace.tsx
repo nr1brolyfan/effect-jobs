@@ -3,8 +3,8 @@ import * as Boolean from "effect/Boolean"
 import * as Option from "effect/Option"
 import { ArrowRight } from "lucide-react"
 import { useEffect, useState } from "react"
-import { required } from "../illustrations/Required.js"
-import { LabNode, LabPlayback, type LabIcon } from "./LabUI.js"
+import { required } from "../illustrations/Required.ts"
+import { LabNode, LabPlayback, type LabIcon } from "./LabUI.tsx"
 import "./DocsTrace.css"
 
 export type TraceFrame = {

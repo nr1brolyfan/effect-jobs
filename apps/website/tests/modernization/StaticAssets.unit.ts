@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { expect } from "vitest"
-import { createAssets } from "../../../playground-worker/src/assets/StaticAssets.js"
+import { createAssets } from "../../../playground-worker/src/assets/StaticAssets.ts"
 
 it.live("static serving keeps dashboard policy, reserves APIs and serves docs with no database", () =>
   Effect.acquireUseRelease(

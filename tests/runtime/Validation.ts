@@ -2,8 +2,8 @@ import { assert, expect } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import * as Model from "../../src/core/Model.js"
-import { Job, Jobs, Trigger } from "../../src/index.js"
+import * as Model from "../../src/core/Model.ts"
+import { Job, Jobs, Trigger } from "../../src/index.ts"
 
 const Work = Job.make("Work", { success: Schema.String })
 const Batch = Job.make("Batch", { success: Schema.Array(Work.success) })

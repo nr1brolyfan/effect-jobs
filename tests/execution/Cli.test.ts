@@ -15,9 +15,9 @@ import * as Stdio from "effect/Stdio"
 import * as Str from "effect/String"
 import * as TestConsole from "effect/testing/TestConsole"
 import * as TestTerminal from "effect/testing/TestTerminal"
-import * as Cli from "../../src/Cli.js"
-import { Job, Jobs, Trigger } from "../../src/index.js"
-import * as TestJobs from "../../src/TestJobs.js"
+import * as Cli from "../../src/Cli.ts"
+import { Job, Jobs, Trigger } from "../../src/index.ts"
+import * as TestJobs from "../../src/TestJobs.ts"
 
 const Dispatch = Job.make("Dispatch", { input: Schema.String, error: Schema.String })
 

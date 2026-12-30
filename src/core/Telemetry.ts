@@ -12,8 +12,8 @@ import * as Option from "effect/Option"
 import * as References from "effect/References"
 import * as Scope from "effect/Scope"
 import * as Tracer from "effect/Tracer"
-import { LeaseLost, StorageError } from "./Errors.js"
-import type * as Model from "./Model.js"
+import { LeaseLost, StorageError } from "./Errors.ts"
+import type * as Model from "./Model.ts"
 
 type Operation =
   | "Jobs.submit"

@@ -8,14 +8,14 @@ import * as Match from "effect/Match"
 import * as MutableRef from "effect/MutableRef"
 import * as References from "effect/References"
 import type * as Scope from "effect/Scope"
-import type { CommitKnowledge } from "./Billing.js"
+import type { CommitKnowledge } from "./Billing.ts"
 import {
   admitDevelopment,
   AdmissionRejected,
   decodeRequest,
   OperationUnconfirmed,
   type IssueRequest
-} from "./Domain.js"
+} from "./Domain.ts"
 
 const issueError = Match.type<unknown>().pipe(
   Match.when(Match.instanceOf(AdmissionRejected), (rejection) => rejection),

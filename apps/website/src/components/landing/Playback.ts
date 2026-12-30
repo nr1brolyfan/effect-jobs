@@ -5,9 +5,9 @@ import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import { createElement, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { required } from "../illustrations/Required.js"
-import { PlaybackClock, transactionStages, workerStages, codeOperations } from "./PlaybackClock.js"
-import type { SceneKind, CodeOperation } from "./PlaybackClock.js"
+import { required } from "../illustrations/Required.ts"
+import { PlaybackClock, transactionStages, workerStages, codeOperations } from "./PlaybackClock.ts"
+import type { SceneKind, CodeOperation } from "./PlaybackClock.ts"
 
 type Outcome = "commit" | "rollback"
 

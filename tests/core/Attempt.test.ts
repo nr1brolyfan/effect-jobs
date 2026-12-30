@@ -12,8 +12,8 @@ import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
 import * as SchemaGetter from "effect/SchemaGetter"
 import * as TestClock from "effect/testing/TestClock"
-import { Job, Jobs, Retry } from "../../src/index.js"
-import * as TestJobs from "../../src/TestJobs.js"
+import { Job, Jobs, Retry } from "../../src/index.ts"
+import * as TestJobs from "../../src/TestJobs.ts"
 
 it.effect("closes handler resources with the original exit before classifying the attempt", () => {
   const task = Job.make("Exit", {

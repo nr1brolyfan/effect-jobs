@@ -6,7 +6,7 @@ import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import { Job, Jobs, Policy, Retry, Run, Trigger } from "effect-jobs"
 import * as TestJobs from "effect-jobs/testing"
-import { protectedValue } from "./Payload.js"
+import { protectedValue } from "./Payload.ts"
 
 const Inspect = Job.make("Inspect", { input: protectedValue, success: Schema.String })
 const policy = Policy.make("reads", { concurrency: 1 })

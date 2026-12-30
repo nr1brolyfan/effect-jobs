@@ -7,7 +7,7 @@ import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 // #region setupImport
-import { Confirm } from "./shared/jobs/orders.js"
+import { Confirm } from "./shared/jobs/orders.ts"
 // #endregion setupImport
 
 interface OrderInput {

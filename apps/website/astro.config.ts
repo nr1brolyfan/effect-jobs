@@ -6,8 +6,8 @@ import { defineConfig } from "astro/config"
 import * as Boolean from "effect/Boolean"
 import type { UnpluginInstance } from "unplugin"
 import type { Plugin } from "vite"
-import { productionAssets } from "./hosting/Assets.js"
-import { guides } from "./src/components/docs/Navigation.js"
+import { productionAssets } from "./hosting/Assets.ts"
+import { guides } from "./src/components/docs/Navigation.ts"
 
 const stylex: UnpluginInstance<Partial<UserOptions>, false> = unplugin
 

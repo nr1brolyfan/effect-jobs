@@ -1,9 +1,9 @@
 import * as Array from "effect/Array"
 import * as Option from "effect/Option"
 import { describe, expect, it } from "vitest"
-import { maximum, presentation } from "../../src/components/docs/VisualState.js"
-import { drainTrace } from "../../src/components/docs/WorkerDrainTrace.js"
-import { frames, stateOf } from "../../src/components/landing/Storyboard.js"
+import { maximum, presentation } from "../../src/components/docs/VisualState.ts"
+import { drainTrace } from "../../src/components/docs/WorkerDrainTrace.ts"
+import { frames, stateOf } from "../../src/components/landing/Storyboard.ts"
 
 describe("landing storyboard contracts", () => {
   it("bounds execution to two slots and never assigns a slot twice", () => {

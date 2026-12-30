@@ -1,9 +1,9 @@
 import * as stylex from "@stylexjs/stylex"
 import * as Option from "effect/Option"
 import { useId } from "react"
-import { styles } from "./DateTime.stylex.js"
-import { formatDateTime } from "./DateTimeFormat.js"
-import * as Popover from "./Popover.js"
+import { styles } from "./DateTime.stylex.ts"
+import { formatDateTime } from "./DateTimeFormat.ts"
+import * as Popover from "./Popover.tsx"
 
 export interface DateTimeProps {
   readonly value: number | null | undefined

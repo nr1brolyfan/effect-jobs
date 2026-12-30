@@ -53,9 +53,9 @@ import {
   type ReactElement,
   type ReactNode
 } from "react"
-import { classes, stateClasses } from "./ClassNames.js"
-import { styles } from "./Primitives.stylex.js"
-import { stateLabels } from "./Theme.stylex.js"
+import { classes, stateClasses } from "./ClassNames.ts"
+import { styles } from "./Primitives.stylex.ts"
+import { stateLabels } from "./Theme.stylex.ts"
 
 export type ButtonProps = ComponentPropsWithoutRef<"button"> & {
   readonly variant?: "primary" | "secondary" | "ghost"

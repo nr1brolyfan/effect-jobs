@@ -1,4 +1,4 @@
-import { relations } from "../authority/Schema.js"
+import { relations } from "../authority/Schema.ts"
 
 // App-only v4 fragment. The central registrar appends this together with the
 // library's explicit operatorMigration once the exact B commit is integrated.

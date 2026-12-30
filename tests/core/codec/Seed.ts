@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect"
-import { type Job, Jobs } from "../../../src/index.js"
-import type { EncodedJobPayload } from "../../../src/internal/codec/Artifact.js"
+import { type Job, Jobs } from "../../../src/index.ts"
+import type { EncodedJobPayload } from "../../../src/internal/codec/Artifact.ts"
 
 // Inject the stored bytes directly so producer validation cannot mask a read failure.
 export const seed = Effect.fnUntraced(function* (job: Job.Contract, encoded: EncodedJobPayload) {

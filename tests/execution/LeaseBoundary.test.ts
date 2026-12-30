@@ -9,9 +9,9 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as SchemaGetter from "effect/SchemaGetter"
 import * as TestClock from "effect/testing/TestClock"
-import { Job, Jobs } from "../../src/index.js"
-import * as Engine from "../../src/storage/Engine.js"
-import * as Memory from "../../src/storage/Memory.js"
+import { Job, Jobs } from "../../src/index.ts"
+import * as Engine from "../../src/storage/Engine.ts"
+import * as Memory from "../../src/storage/Memory.ts"
 
 // Simulate a wall-clock jump without running the worker's heartbeat timer.
 const fixture = Effect.gen(function* () {

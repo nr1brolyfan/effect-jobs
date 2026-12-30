@@ -6,7 +6,7 @@ import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
-import { Payload } from "../../../src/index.js"
+import { Payload } from "../../../src/index.ts"
 
 export const Document = Schema.Struct({
   recipient: Schema.String,

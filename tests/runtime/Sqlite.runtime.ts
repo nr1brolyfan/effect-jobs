@@ -16,10 +16,10 @@ import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as Tracer from "effect/Tracer"
 import { vi } from "vitest"
-import { Job, Jobs } from "../../src/index.js"
-import * as Sqlite from "../../src/Sqlite.js"
-import * as Storage from "./Storage.js"
-import * as Transactions from "./Transactions.js"
+import { Job, Jobs } from "../../src/index.ts"
+import * as Sqlite from "../../src/Sqlite.ts"
+import * as Storage from "./Storage.ts"
+import * as Transactions from "./Transactions.ts"
 
 const orders = sqliteTable("orders", { id: integer("id").primaryKey(), note: text("note").notNull() })
 const Send = Job.make("Send", { input: Schema.Int, success: Schema.String })

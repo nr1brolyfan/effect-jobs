@@ -3,8 +3,8 @@ import * as Boolean from "effect/Boolean"
 import * as MutableRef from "effect/MutableRef"
 import * as Option from "effect/Option"
 import { useEffect, useRef, type RefObject } from "react"
-import { required } from "../illustrations/Required.js"
-import type { Variant } from "./VisualState.js"
+import { required } from "../illustrations/Required.ts"
+import type { Variant } from "./VisualState.ts"
 interface Connection {
   readonly id: string
   readonly from: string

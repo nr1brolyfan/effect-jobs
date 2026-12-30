@@ -2,7 +2,7 @@ import * as Boolean from "effect/Boolean"
 import * as MutableRef from "effect/MutableRef"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
-import { required } from "../illustrations/Required.js"
+import { required } from "../illustrations/Required.ts"
 
 export interface Stage {
   readonly label: string

@@ -21,8 +21,8 @@ import * as OtlpSerialization from "effect/observability/OtlpSerialization"
 import * as OtlpTracer from "effect/observability/OtlpTracer"
 import * as Option from "effect/Option"
 import * as References from "effect/References"
-import { observe } from "../../src/core/Telemetry.js"
-import { decodeTrace } from "./Otlp.js"
+import { observe } from "../../src/core/Telemetry.ts"
+import { decodeTrace } from "./Otlp.ts"
 
 const assertJobExport = (body: string) => {
   const trace = decodeTrace(body)

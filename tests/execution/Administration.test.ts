@@ -4,9 +4,9 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Stream from "effect/Stream"
-import { Jobs } from "../../src/index.js"
-import * as TestJobs from "../../src/TestJobs.js"
-import { exercise } from "./Administration.js"
+import { Jobs } from "../../src/index.ts"
+import * as TestJobs from "../../src/TestJobs.ts"
+import { exercise } from "./Administration.ts"
 
 const layer = Jobs.Admin.layer.pipe(Layer.provideMerge(TestJobs.layer))
 

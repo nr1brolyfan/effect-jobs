@@ -5,8 +5,8 @@ import * as Predicate from "effect/Predicate"
 import { useRef, useState } from "react"
 // Synthetic component fixture; no API, identity, or private data.
 import { createRoot } from "react-dom/client"
-import { Pagination } from "../../../playground/src/ui/Pagination.js"
-import * as Popover from "../../../playground/src/ui/Popover.js"
+import { Pagination } from "../../../playground/src/ui/Pagination.tsx"
+import * as Popover from "../../../playground/src/ui/Popover.tsx"
 import {
   Button,
   Panel,
@@ -14,7 +14,7 @@ import {
   TabsList,
   TabsTab,
   TabsPanel
-} from "../../../playground/src/ui/Primitives.js"
+} from "../../../playground/src/ui/Primitives.tsx"
 
 function Fixture() {
   const button = useRef<HTMLButtonElement>(null)

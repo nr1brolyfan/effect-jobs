@@ -15,14 +15,14 @@ import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
 import * as Semaphore from "effect/Semaphore"
 import * as Tracer from "effect/Tracer"
-import * as Catalog from "./Catalog.js"
-import type { Contract } from "./Codec.js"
-import { Invalid, StorageError } from "./Errors.js"
-import * as Executor from "./Executor.js"
-import type * as Job from "./Job.js"
-import * as Model from "./Model.js"
-import * as Policy from "./Policy.js"
-import * as Routing from "./Routing.js"
+import * as Catalog from "./Catalog.ts"
+import type { Contract } from "./Codec.ts"
+import { Invalid, StorageError } from "./Errors.ts"
+import * as Executor from "./Executor.ts"
+import type * as Job from "./Job.ts"
+import * as Model from "./Model.ts"
+import * as Policy from "./Policy.ts"
+import * as Routing from "./Routing.ts"
 import {
   type Cursor,
   type Observation,
@@ -30,10 +30,10 @@ import {
   type ScheduleWake,
   Store,
   type Ticket
-} from "./Store.js"
-import * as Telemetry from "./Telemetry.js"
-import * as Time from "./Time.js"
-import type { Trigger } from "./Trigger.js"
+} from "./Store.ts"
+import * as Telemetry from "./Telemetry.ts"
+import * as Time from "./Time.ts"
+import type { Trigger } from "./Trigger.ts"
 
 export interface WorkerOptions {
   readonly id?: string

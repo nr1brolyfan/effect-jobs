@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto"
-import * as Demo from "../demo/Schema.js"
-import * as LocalPrivate from "./authority/LocalPrivateSchema.js"
-import * as Authority from "./authority/Schema.js"
-import * as Operators from "./commands/OperatorSchema.js"
-import * as Repairs from "./commands/RepairSchema.js"
-import * as LegacyJobs from "./LegacyJobsSchema.js"
-import * as LegacyJobsV1 from "./LegacyJobsV1.js"
-import * as LegacyOperatorsV4 from "./LegacyOperatorsV4.js"
+import * as Demo from "../demo/Schema.ts"
+import * as LocalPrivate from "./authority/LocalPrivateSchema.ts"
+import * as Authority from "./authority/Schema.ts"
+import * as Operators from "./commands/OperatorSchema.ts"
+import * as Repairs from "./commands/RepairSchema.ts"
+import * as LegacyJobs from "./LegacyJobsSchema.ts"
+import * as LegacyJobsV1 from "./LegacyJobsV1.ts"
+import * as LegacyOperatorsV4 from "./LegacyOperatorsV4.ts"
 
 // App-owned descriptors. Only explicit setup runs these; never event code.
 export interface MigrationDescriptor {

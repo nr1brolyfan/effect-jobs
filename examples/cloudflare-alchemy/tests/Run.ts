@@ -17,7 +17,7 @@ import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
 import * as String from "effect/String"
 import * as Disposable from "../../../tests/runtime/Database.ts"
-import { DeliverInvoice } from "../src/Domain.js"
+import { DeliverInvoice } from "../src/Domain.ts"
 
 const root = resolve(import.meta.dirname, "..")
 const decode = Schema.decodeEffect(Schema.fromJsonString(DeliverInvoice.input))

@@ -21,9 +21,9 @@ import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as String from "effect/String"
-import { DeliverInvoice } from "../src/Domain.js"
-import { handleIssue } from "../src/Issue.js"
-import { invoices, receipts, tenants } from "../src/Tables.js"
+import { DeliverInvoice } from "../src/Domain.ts"
+import { handleIssue } from "../src/Issue.ts"
+import { invoices, receipts, tenants } from "../src/Tables.ts"
 
 const loadQualification = Effect.gen(function* () {
   assert.strictEqual(yield* Config.String("ALCHEMY_TEST_DEV"), "true")
@@ -35,7 +35,7 @@ const loadQualification = Effect.gen(function* () {
   const client = Pg.DrizzlePostgresClient.layer({ url: Redacted.make(database) })
   const Test = yield* Effect.promise(() => import("@alchemy.run/test/Alchemy"))
   assert.strictEqual(Test.resolveDev({}), true)
-  const { default: stack } = yield* Effect.promise(() => import("../alchemy.run.js"))
+  const { default: stack } = yield* Effect.promise(() => import("../alchemy.run.ts"))
 
   const [Alchemy, Cloudflare] = yield* Effect.all(
     [Effect.promise(() => import("alchemy")), Effect.promise(() => import("@alchemy.run/cloudflare"))],

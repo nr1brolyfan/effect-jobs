@@ -10,9 +10,9 @@ import * as Schema from "effect/Schema"
 import * as TestClock from "effect/testing/TestClock"
 import * as Workflow from "effect/workflow/Workflow"
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine"
-import { Job, Jobs, Policy, Trigger } from "../../src/index.js"
-import * as TestJobs from "../../src/TestJobs.js"
-import * as WorkflowJob from "../../src/WorkflowJob.js"
+import { Job, Jobs, Policy, Trigger } from "../../src/index.ts"
+import * as TestJobs from "../../src/TestJobs.ts"
+import * as WorkflowJob from "../../src/WorkflowJob.ts"
 
 const Batch = Job.make("Batch", { success: Schema.Array(Schema.Finite) })
 const Part = Job.make("Part", { success: Schema.Finite })

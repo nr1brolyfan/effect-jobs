@@ -3,10 +3,10 @@ import { Jobs } from "effect-jobs"
 import * as TestJobs from "effect-jobs/testing"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { Confirm } from "../../examples/docs/orders/Contracts.js"
-import { confirmation } from "../../examples/docs/orders/First.js"
-import { cancelReport } from "../../examples/docs/ReportOperators.js"
-import { Client, request } from "../../examples/docs/ReportWorkflow.js"
+import { Confirm } from "../../examples/docs/orders/Contracts.ts"
+import { confirmation } from "../../examples/docs/orders/First.ts"
+import { cancelReport } from "../../examples/docs/ReportOperators.ts"
+import { Client, request } from "../../examples/docs/ReportWorkflow.ts"
 
 it.effect("replays report cancellation with the operator's original revision", () =>
   Effect.gen(function* () {

@@ -6,8 +6,8 @@ import { it } from "@effect/vitest"
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
 import { expect } from "vitest"
-import { createAssets } from "../../../playground-worker/src/assets/StaticAssets.js"
-import { addedLines, extractRegion, extractExample } from "../../src/components/docs/ExtractExample.js"
+import { createAssets } from "../../../playground-worker/src/assets/StaticAssets.ts"
+import { addedLines, extractRegion, extractExample } from "../../src/components/docs/ExtractExample.ts"
 
 it("source regions fail closed for absent, duplicate, reversed or unclosed markers", () => {
   const source = "before\n// #region handler\nchecked source\n// #endregion handler\nafter"

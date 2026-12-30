@@ -50,6 +50,11 @@ export const openDeclarations = Effect.fnUntraced(function* (root: string) {
     { cwd: root, stdio: "inherit" }
   )
 
+  execFileSync(process.execPath, [join(root, "scripts/Declarations.ts"), emit], {
+    cwd: root,
+    stdio: "inherit"
+  })
+
   writeFileSync(
     config,
     yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({

@@ -2,7 +2,7 @@ import { Job, Jobs } from "effect-jobs"
 import * as TestJobs from "effect-jobs/testing"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { Confirm } from "./Contracts.js"
+import { Confirm } from "./Contracts.ts"
 
 // #region handler
 export const confirmation = Confirm.handle((order) =>

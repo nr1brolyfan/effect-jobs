@@ -2,7 +2,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Alchemy from "alchemy"
 import { defaultProviderMode } from "alchemy/ProviderMode"
 import * as Effect from "effect/Effect"
-import InvoiceApplication from "./src/Application.js"
+import InvoiceApplication from "./src/Application.ts"
 
 export default Alchemy.Stack(
   "JobsExample",

@@ -20,9 +20,9 @@ import * as Activity from "effect/workflow/Activity"
 import * as DurableDeferred from "effect/workflow/DurableDeferred"
 import * as Workflow from "effect/workflow/Workflow"
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine"
-import { Job, Jobs } from "../../src/index.js"
-import * as TestJobs from "../../src/TestJobs.js"
-import * as WorkflowJob from "../../src/WorkflowJob.js"
+import { Job, Jobs } from "../../src/index.ts"
+import * as TestJobs from "../../src/TestJobs.ts"
+import * as WorkflowJob from "../../src/WorkflowJob.ts"
 
 const Work = Job.make("Convert", {
   input: Schema.Int,

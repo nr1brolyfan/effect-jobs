@@ -10,16 +10,16 @@ import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Schedule from "effect/Schedule"
 import * as Stream from "effect/Stream"
-import * as Model from "../../../src/core/Model.js"
-import { runs } from "../../../src/drizzle/PostgresTables.js"
-import { Jobs } from "../../../src/index.js"
-import * as Postgres from "../../../src/Postgres.js"
-import * as Fixture from "../../postgresql/Fixture.js"
-import { Deliver, ledger, provider, requests } from "./Scenario.js"
+import * as Model from "../../../src/core/Model.ts"
+import { runs } from "../../../src/drizzle/PostgresTables.ts"
+import { Jobs } from "../../../src/index.ts"
+import * as Postgres from "../../../src/Postgres.ts"
+import * as Fixture from "../../postgresql/Fixture.ts"
+import { Deliver, ledger, provider, requests } from "./Scenario.ts"
 
 const launch = (url: string) => {
   const child = fork(new URL("./Worker.ts", import.meta.url), {
-    execArgv: ["--import", new URL("../../postgresql/Source.ts", import.meta.url).href],
+    execArgv: [],
     env: {},
     stdio: ["ignore", "ignore", "ignore", "ipc"]
   })

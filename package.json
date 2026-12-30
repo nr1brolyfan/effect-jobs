@@ -61,7 +61,7 @@
     "toolchain:setup": "effect-tsgo patch --typescript",
     "workspace:prepare": "bun run build && bun install --frozen-lockfile --ignore-scripts --force && bun run toolchain:setup && bun run --filter @effect-jobs/playground-contracts build",
     "check": "bun run toolchain:setup && tsc --project tsconfig.json --noEmit && tsc --project tsconfig.build.json --noEmit",
-    "build": "bun run toolchain:setup && node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc --project tsconfig.build.json",
+    "build": "bun run toolchain:setup && node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc --project tsconfig.build.json && node scripts/Declarations.ts",
     "lint": "effect-tsgo vp lint --deny-warnings src tests scripts docs/ai examples && bun run lint:architecture",
     "lint:architecture": "node scripts/Architecture.ts",
     "format": "vp fmt --write .",

@@ -1,7 +1,7 @@
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { Payload } from "../../src/index.js"
+import { Payload } from "../../src/index.ts"
 
 class DomainEncoding extends Context.Service<DomainEncoding, {}>()("setup/types/DomainEncoding") {}
 class DomainDecoding extends Context.Service<DomainDecoding, {}>()("setup/types/DomainDecoding") {}

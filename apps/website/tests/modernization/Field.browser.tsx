@@ -5,8 +5,8 @@ import * as Option from "effect/Option"
 import { createElement, type ReactElement } from "react"
 import { assert, expect, vi } from "vitest"
 import { page, userEvent } from "vitest/browser"
-import { Button, Icon, Field, type IconName } from "../../../playground/src/ui/Primitives.js"
-import { mount } from "./BrowserMount.js"
+import { Button, Icon, Field, type IconName } from "../../../playground/src/ui/Primitives.tsx"
+import { mount } from "./BrowserMount.tsx"
 
 const field = (label: string, control: ReactElement<{ id?: string }>) => (
   <Field label={label} key={label}>

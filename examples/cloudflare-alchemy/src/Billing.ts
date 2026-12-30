@@ -6,9 +6,9 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { Database } from "./Database.js"
-import { AdmissionRejected, DeliverInvoice, type IssueRequest, Receipt } from "./Domain.js"
-import { invoices, receipts, tenants } from "./Tables.js"
+import { Database } from "./Database.ts"
+import { AdmissionRejected, DeliverInvoice, type IssueRequest, Receipt } from "./Domain.ts"
+import { invoices, receipts, tenants } from "./Tables.ts"
 
 export type CommitKnowledge = "unconfirmed" | "acknowledged"
 

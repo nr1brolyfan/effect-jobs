@@ -2,6 +2,7 @@
   "extends": ["astro/tsconfigs/strictest", "../../tsconfig.strict.json"],
   "compilerOptions": {
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "allowArbitraryExtensions": true,
     "jsx": "react-jsx",

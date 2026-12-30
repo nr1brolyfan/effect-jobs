@@ -4,8 +4,8 @@ import * as Layer from "effect/Layer"
 import * as Match from "effect/Match"
 import * as Schema from "effect/Schema"
 import * as String from "effect/String"
-import { Job, Jobs, Trigger } from "../../src/index.js"
-import * as TestJobs from "../../src/TestJobs.js"
+import { Job, Jobs, Trigger } from "../../src/index.ts"
+import * as TestJobs from "../../src/TestJobs.ts"
 
 const Work = Job.make("Work", { input: Schema.String })
 const handler = Work.handle(() => Effect.void)

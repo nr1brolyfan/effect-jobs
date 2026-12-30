@@ -6,8 +6,8 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import { Command, matches, Snapshot } from "../src/Dashboard.js"
-import { catalog, Charge } from "../src/Jobs.js"
+import { Command, matches, Snapshot } from "../src/Dashboard.ts"
+import { catalog, Charge } from "../src/Jobs.ts"
 
 it.effect("keeps the audit actor server-owned and binds evidence to the exact decision", () =>
   Effect.gen(function* () {

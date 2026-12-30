@@ -1,9 +1,9 @@
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { Payload } from "../../src/index.js"
-import type { EncodedJobPayload, JobPayloadCodecError } from "../../src/internal/codec/Artifact.js"
-import { decodeJobPayload, encodeJobPayload } from "../../src/JobPayloadCodec.js"
+import { Payload } from "../../src/index.ts"
+import type { EncodedJobPayload, JobPayloadCodecError } from "../../src/internal/codec/Artifact.ts"
+import { decodeJobPayload, encodeJobPayload } from "../../src/JobPayloadCodec.ts"
 
 class Encoding extends Context.Service<Encoding, {}>()("tests/codec/types/Encoding") {}
 class Decoding extends Context.Service<Decoding, {}>()("tests/codec/types/Decoding") {}

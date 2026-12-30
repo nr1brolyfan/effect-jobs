@@ -9,8 +9,8 @@ import * as Match from "effect/Match"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as TestClock from "effect/testing/TestClock"
-import { Job, Jobs, Policy } from "../../src/index.js"
-import * as TestJobs from "../../src/TestJobs.js"
+import { Job, Jobs, Policy } from "../../src/index.ts"
+import * as TestJobs from "../../src/TestJobs.ts"
 
 const Part = Job.make("Part", {
   input: Schema.Int,

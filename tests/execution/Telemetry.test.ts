@@ -20,9 +20,9 @@ import * as Stream from "effect/Stream"
 import * as String from "effect/String"
 import * as TestClock from "effect/testing/TestClock"
 import * as Tracer from "effect/Tracer"
-import * as Telemetry from "../../src/core/Telemetry.js"
-import { Job, Jobs, Retry } from "../../src/index.js"
-import * as TestJobs from "../../src/TestJobs.js"
+import * as Telemetry from "../../src/core/Telemetry.ts"
+import { Job, Jobs, Retry } from "../../src/index.ts"
+import * as TestJobs from "../../src/TestJobs.ts"
 
 const Work = Job.make("Work", {
   input: Schema.String,

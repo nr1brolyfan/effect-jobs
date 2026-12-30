@@ -10,11 +10,11 @@ import * as Layer from "effect/Layer"
 import * as MutableRef from "effect/MutableRef"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import { events, runs } from "../../src/drizzle/PostgresTables.js"
-import { Job, Jobs } from "../../src/index.js"
-import * as Postgres from "../../src/Postgres.js"
-import type * as Database from "../runtime/Database.js"
-import * as Fixture from "./Fixture.js"
+import { events, runs } from "../../src/drizzle/PostgresTables.ts"
+import { Job, Jobs } from "../../src/index.ts"
+import * as Postgres from "../../src/Postgres.ts"
+import type * as Database from "../runtime/Database.ts"
+import * as Fixture from "./Fixture.ts"
 
 const Send = Job.make("Send", { input: Schema.Int, success: Schema.Int })
 const worker = Jobs.worker(Send.handle(Effect.succeed))

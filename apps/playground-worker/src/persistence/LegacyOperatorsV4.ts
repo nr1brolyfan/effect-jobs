@@ -1,5 +1,5 @@
 import * as String from "effect/String"
-import { relations } from "./authority/Schema.js"
+import { relations } from "./authority/Schema.ts"
 
 // Frozen v4 SQL; never regenerate historical checksums.
 const operatorChecks = {

@@ -15,7 +15,7 @@ const register = Effect.gen(function* () {
   assert.strictEqual(yield* Config.String("ALCHEMY_TEST_DEV"), "true")
   const Test = yield* Effect.promise(() => import("@alchemy.run/test/Alchemy"))
   assert.strictEqual(Test.resolveDev({}), true)
-  const { default: dashboard } = yield* Effect.promise(() => import("../../edge/Worker.js"))
+  const { default: dashboard } = yield* Effect.promise(() => import("../../edge/Worker.ts"))
   const { defaultProviderMode } = yield* Effect.promise(() => import("alchemy/ProviderMode"))
   const Cloudflare = yield* Effect.promise(() => import("@alchemy.run/cloudflare"))
   const Alchemy = yield* Effect.promise(() => import("alchemy"))

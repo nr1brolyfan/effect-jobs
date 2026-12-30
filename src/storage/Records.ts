@@ -5,12 +5,12 @@ import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
-import type { Cleanup } from "../core/Cleanup.js"
-import { Conflict, Invalid, LeaseLost, NotFound } from "../core/Errors.js"
-import * as Model from "../core/Model.js"
-import { maximum } from "../core/Time.js"
-import type * as Client from "./Client.js"
-import * as Queries from "./Queries.js"
+import type { Cleanup } from "../core/Cleanup.ts"
+import { Conflict, Invalid, LeaseLost, NotFound } from "../core/Errors.ts"
+import * as Model from "../core/Model.ts"
+import { maximum } from "../core/Time.ts"
+import type * as Client from "./Client.ts"
+import * as Queries from "./Queries.ts"
 
 export interface Storage {
   readonly client: Client.Service

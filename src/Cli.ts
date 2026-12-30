@@ -7,7 +7,7 @@ import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import { Jobs, Run } from "./index.js"
+import { Jobs, Run } from "./index.ts"
 
 /** Grant access to one entire namespace, with an authenticated opaque actor reference. */
 export interface Access {

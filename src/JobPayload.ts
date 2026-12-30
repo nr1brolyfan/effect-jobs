@@ -13,7 +13,7 @@ import * as Schema from "effect/Schema"
 import * as SchemaAST from "effect/SchemaAST"
 import * as SchemaGetter from "effect/SchemaGetter"
 import * as SchemaIssue from "effect/SchemaIssue"
-import { encryptionBoundary, registerEncryption } from "./internal/codec/EncryptedBoundary.js"
+import { encryptionBoundary, registerEncryption } from "./internal/codec/EncryptedBoundary.ts"
 
 /**
  * Marks an application-owned, already-protected JSON representation. Requires an

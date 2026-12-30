@@ -10,11 +10,11 @@ import * as Order from "effect/Order"
 import * as Ref from "effect/Ref"
 import * as Schedule from "effect/Schedule"
 import { assert } from "vitest"
-import { postgres } from "../../../../tests/runtime/Database.js"
-import { Confirm } from "../../examples/docs/orders/Contracts.js"
-import { connection, install, invoices, orders } from "../../examples/docs/orders/Database.js"
-import { api, checkout, replay } from "../../examples/docs/orders/PlaceOrder.js"
-import { Mail, worker } from "../../examples/docs/orders/Worker.js"
+import { postgres } from "../../../../tests/runtime/Database.ts"
+import { Confirm } from "../../examples/docs/orders/Contracts.ts"
+import { connection, install, invoices, orders } from "../../examples/docs/orders/Database.ts"
+import { api, checkout, replay } from "../../examples/docs/orders/PlaceOrder.ts"
+import { Mail, worker } from "../../examples/docs/orders/Worker.ts"
 
 NodeRuntime.runMain(
   Effect.scoped(

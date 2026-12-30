@@ -4,9 +4,9 @@ import * as Effect from "effect/Effect"
 import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { Invalid } from "./Errors.js"
-import * as Retry from "./Retry.js"
-import * as Time from "./Time.js"
+import { Invalid } from "./Errors.ts"
+import * as Retry from "./Retry.ts"
+import * as Time from "./Time.ts"
 
 export const Name = Schema.String.check(Schema.isPattern(/^[a-zA-Z][a-zA-Z0-9._/-]{0,127}$/))
 export const Key = Schema.String.check(Schema.isBetweenLength(1, 256), Schema.isPattern(/^[^\0\p{Cs}]+$/u))

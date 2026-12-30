@@ -3,7 +3,7 @@ import * as Boolean from "effect/Boolean"
 import * as Match from "effect/Match"
 import { Clock3 } from "lucide-react"
 import { useState, type CSSProperties } from "react"
-import { LabNode, LabSlider } from "./LabUI.js"
+import { LabNode, LabSlider } from "./LabUI.tsx"
 import "./LeaseBudgetVisual.css"
 
 const initial = { heartbeat: 2000, lease: 3000, reserve: 700, elapsed: 100 }

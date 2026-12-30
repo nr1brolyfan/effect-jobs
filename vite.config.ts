@@ -2,8 +2,8 @@ import { playwright } from "@vitest/browser-playwright"
 import type { UserConfig } from "vite"
 import { defineConfig } from "vite-plus"
 import { configDefaults } from "vitest/config"
-import { websiteProjects } from "./apps/website/tests/modernization/Projects.js"
-import oxlint from "./tools/lint/oxlint.js"
+import { websiteProjects } from "./apps/website/tests/modernization/Projects.ts"
+import oxlint from "./tools/lint/oxlint.ts"
 
 const paddedStatements = ["block-like", "multiline-const", "multiline-let", "multiline-expression"]
 

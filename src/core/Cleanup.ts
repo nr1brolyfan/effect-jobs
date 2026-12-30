@@ -1,7 +1,7 @@
 import type * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import type { StorageError } from "./Errors.js"
-import { Count, type NextCursor, type Status } from "./Model.js"
+import type { StorageError } from "./Errors.ts"
+import { Count, type NextCursor, type Status } from "./Model.ts"
 
 export type CleanupOptions = typeof CleanupOptions.Type
 export const CleanupOptions = Schema.Struct({

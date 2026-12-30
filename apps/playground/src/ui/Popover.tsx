@@ -3,9 +3,9 @@ import { Popover as BasePopover } from "@base-ui/react/popover"
 import * as stylex from "@stylexjs/stylex"
 import * as Bool from "effect/Boolean"
 import { forwardRef } from "react"
-import { stateClasses } from "./ClassNames.js"
-import { styles } from "./Popover.stylex.js"
-import { styles as controls } from "./Primitives.stylex.js"
+import { stateClasses } from "./ClassNames.ts"
+import { styles } from "./Popover.stylex.ts"
+import { styles as controls } from "./Primitives.stylex.ts"
 
 export const Root = BasePopover.Root
 export const Portal = BasePopover.Portal

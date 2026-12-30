@@ -5,8 +5,8 @@ import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import { access, Client } from "./Client.js"
-import * as Codec from "./Codec.js"
+import { access, Client } from "./Client.ts"
+import * as Codec from "./Codec.ts"
 import {
   type AccessError,
   type ChangeError,
@@ -15,12 +15,12 @@ import {
   RunFailed,
   StorageError,
   type SubmitError
-} from "./Errors.js"
-import * as Model from "./Model.js"
-import { SelectiveRetry } from "./Operation.js"
-import { Rollback, type SubmissionResult } from "./Store.js"
-import * as Telemetry from "./Telemetry.js"
-import * as Time from "./Time.js"
+} from "./Errors.ts"
+import * as Model from "./Model.ts"
+import { SelectiveRetry } from "./Operation.ts"
+import { Rollback, type SubmissionResult } from "./Store.ts"
+import * as Telemetry from "./Telemetry.ts"
+import * as Time from "./Time.ts"
 
 export type ReadError = AccessError | Invalid
 

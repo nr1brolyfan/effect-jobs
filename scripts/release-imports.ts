@@ -25,7 +25,8 @@ export interface Source {
 export const parseImports = (
   sources: ReadonlyArray<Source>,
   inspect?: (filename: string, node: ts.Node) => void,
-  allowComputed?: (filename: string) => boolean
+  allowComputed?: (filename: string) => boolean,
+  onSpecifier?: (entry: Source, path: string, end: number) => void
 ) => {
   const directory = resolve(import.meta.dirname, "../.toolchain/release-graph")
   const config = resolve(directory, "tsconfig.json")
@@ -65,6 +66,7 @@ export const parseImports = (
         onNone: () => undefined,
         onSome: (node) => {
           MutableRef.update(imports, Array.append(node.text))
+          onSpecifier?.(entry, node.text, node.end)
         }
       })
     }
