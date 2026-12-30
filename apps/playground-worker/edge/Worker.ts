@@ -18,8 +18,6 @@ import { read } from "../src/Dashboard.ts"
 import { migrate } from "../src/persistence/Setup.ts"
 import { demoWorker, seed, services } from "../src/Storefront.ts"
 
-// Separate object class and identity: never attach an alpha.7 worker to a
-// legacy demo object's tables or alarm.
 class StorefrontDemo extends Cloudflare.DurableObject<StorefrontDemo>()(
   "StorefrontDemo",
   Effect.succeed(

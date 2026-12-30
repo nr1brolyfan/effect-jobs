@@ -83,15 +83,3 @@ bun run test:playground:native
 bun run playground:test:ui
 bun run playground:test
 ```
-
-## Recover an older installation
-
-Keep the alpha.6 worker and dependency lock at
-`ebe1ae9956c9b8f4256440cd9fea120ab1f99871` available in a separate checkout.
-Use that version for the registered PostgreSQL v1–v7 migrations, the v6
-preflight and synthetic tenant backfill, and any pending work or receipts.
-The [historical checksum tests](../apps/playground-worker/tests/operators/MigrationHistory.test.ts)
-cover all seven migrations under two schema names. Follow the
-[cutover and recovery procedure](../specs/execution.md#cutover-and-recovery)
-before enabling new producers. Keep the original data and alarms isolated;
-never copy pending rows or replay them as new playground requests.

@@ -1,5 +1,4 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { CloudflareEnvironment } from "@alchemy.run/cloudflare/CloudflareEnvironment"
 import * as Alchemy from "alchemy"
 import { Stage } from "alchemy/Stage"
 import * as Config from "effect/Config"
@@ -20,13 +19,6 @@ export default Alchemy.Stack(
     yield* Effect.when(
       Effect.fail(admissionError("Docs hosting requires --stage production")),
       Effect.succeed(stage !== "production")
-    )
-
-    const environment = yield* CloudflareEnvironment.current
-
-    yield* Effect.when(
-      Effect.fail(admissionError("Unexpected Cloudflare account for docs")),
-      Effect.succeed(environment.accountId !== "86b3069c45014c13f4729d416b292bcb")
     )
 
     const site = yield* Cloudflare.Website.Astro("Docs", {
