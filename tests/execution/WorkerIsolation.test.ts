@@ -220,7 +220,53 @@ it.effect("continues polling during slow future decoding and can still process t
   }).pipe(Effect.provide(services))
 })
 
-it.effect("leaves a self-interrupted lease for recovery while its sibling settles", () =>
+it.effect.each(["run", "drain"])("keeps a finite due decoder alive under contention in %s", (mode) => {
+  const { task, services } = fixture(Effect.sleep(5000), Effect.sleep(210))
+
+  return Effect.gen(function* () {
+    yield* task.submit("slow", { delay: 60_000 })
+    const ready = yield* task.submit("ready", { deadline: 3000 })
+    yield* task.submit("slow")
+    const work = mode === "run" ? Jobs.run : Jobs.drain({ budget: 1000 })
+    const worker = yield* Effect.forkChild(work)
+    yield* TestClock.adjust(1000)
+    expect(yield* ready.status).toMatchObject({ _tag: "Succeeded", attempt: 1 })
+    yield* Fiber.interrupt(worker)
+  }).pipe(Effect.provide(services))
+})
+
+it.effect.each(["run", "drain"])("rotates all due slots fairly across repeated scans in %s", (mode) => {
+  const { task, services } = fixture(Effect.never, Effect.sleep(310))
+
+  return Effect.gen(function* () {
+    yield* task.submit("slow")
+    const ready = yield* task.submit("ready", { deadline: 3000 })
+    yield* task.submit("slow")
+    yield* task.submit("slow")
+    const work = mode === "run" ? Jobs.run : Jobs.drain({ budget: 1000 })
+    const worker = yield* Effect.forkChild(work)
+    yield* TestClock.adjust(mode === "run" ? 2999 : 1000)
+    expect(yield* ready.status).toMatchObject({ _tag: "Succeeded", attempt: 1 })
+    yield* Fiber.interrupt(worker)
+  }).pipe(Effect.provide(services))
+})
+
+it.effect("leaves an interrupted decoder unrouted and keeps the worker running", () => {
+  const { task, services } = fixture(Effect.andThen(Effect.sleep(1), Effect.interrupt), Effect.sleep(2))
+
+  return Effect.gen(function* () {
+    const blocked = yield* task.submit("slow", { delay: 1000 })
+    const ready = yield* task.submit("ready")
+    const worker = yield* Effect.forkChild(Jobs.run)
+    yield* TestClock.adjust(50)
+    expect(worker.pollUnsafe()).toBeUndefined()
+    expect((yield* ready.status)._tag).toBe("Succeeded")
+    expect(yield* blocked.status).toMatchObject({ _tag: "Scheduled", attempt: 0 })
+    yield* Fiber.interrupt(worker)
+  }).pipe(Effect.provide(services))
+})
+
+it.effect.each(["cause", "fiber"])("isolates self-interruption by %s while a sibling settles", (kind) =>
   Effect.gen(function* () {
     const entered = yield* Deferred.make<void>()
     const task = Job.make("Interrupt", { input: Schema.String })
@@ -231,7 +277,7 @@ it.effect("leaves a self-interrupted lease for recovery while its sibling settle
           if ((yield* Job.Current).attempt === 1) {
             yield* Deferred.await(entered)
 
-            return yield* Effect.interrupt
+            return yield* kind === "fiber" ? Effect.withFiber(Fiber.interrupt) : Effect.interrupt
           }
 
           return

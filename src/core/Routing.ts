@@ -1,4 +1,4 @@
-import { Effect, Fiber, type Scope } from "effect"
+import { Cause, Clock, Effect, Exit, Fiber, type Scope } from "effect"
 import * as Executor from "./Executor.js"
 import type * as Job from "./Job.js"
 import * as Model from "./Model.js"
@@ -9,6 +9,7 @@ interface Pending {
   readonly ticket: Ticket
   readonly fiber: Fiber.Fiber<Policy.Execution | null>
   readonly timeout: number
+  readonly speculative: boolean
 }
 
 /** Only decoding may span polls. The pass that observes completion owns the routing write. */
@@ -16,10 +17,22 @@ export const make = <R>(
   scope: Scope.Scope,
   storage: Service,
   compiled: ReadonlyMap<string, Job.Compiled<R>>,
-  capacity: number
+  capacity: number,
+  poll: number
 ) => {
   const active = new Map<string, Pending>()
   let skipped: number | undefined
+  let previous = 0
+  let slice = poll
+  let rotateAt = 0n
+
+  const persist = Effect.fnUntraced(function* (ticket: Ticket, result: Exit.Exit<Policy.Execution | null>) {
+    if (Exit.isFailure(result) && Cause.hasInterruptsOnly(result.cause)) {
+      return
+    }
+
+    yield* storage.route(ticket, yield* result)
+  })
 
   const release = Effect.fnUntraced(function* (id: string) {
     const current = active.get(id)
@@ -59,10 +72,12 @@ export const make = <R>(
     const slots = due ? capacity + 1 : capacity
     const fiber = yield* Effect.forkIn(Executor.decode(handler, ticket), scope, { startImmediately: true })
 
-    if (fiber.pollUnsafe() !== undefined) {
-      yield* storage.route(ticket, yield* Fiber.join(fiber))
+    const result = fiber.pollUnsafe()
+
+    if (result !== undefined) {
+      yield* persist(ticket, result)
     } else if (active.size < slots) {
-      active.set(ticket.row.id, { ticket, fiber, timeout: handler.settings.timeout })
+      active.set(ticket.row.id, { ticket, fiber, timeout: handler.settings.timeout, speculative: !due })
     } else {
       if (due) {
         skipped ??= ticket.sequence
@@ -74,33 +89,54 @@ export const make = <R>(
 
   const flush = Effect.gen(function* () {
     for (const [id, { ticket, fiber }] of active) {
-      if (fiber.pollUnsafe() !== undefined) {
+      const result = fiber.pollUnsafe()
+
+      if (result !== undefined) {
         active.delete(id)
-        yield* storage.route(ticket, yield* Fiber.join(fiber))
+        yield* persist(ticket, result)
       }
     }
   })
 
   const wait = () => Effect.raceAllFirst(Array.from(active.values(), ({ fiber }) => Fiber.await(fiber)))
 
-  // Rotate only the extra slot. Normal decoders can span many polls, even
-  // under contention. Resume before the first suspended input we skipped.
+  // Retire speculative work first, then the oldest due decoder. On repeated
+  // sweeps give finite decoders progressively longer uninterrupted turns.
+  // A continuous worker can still poll for changes between rotations.
   const rotate = Effect.gen(function* () {
     const next = skipped
-    skipped = undefined
 
     if (next !== undefined && active.size > capacity) {
-      const last = Array.from(active.keys()).at(-1)
+      const pending = Array.from(active.values())
+      const victim = pending.find((entry) => entry.speculative) ?? pending[0]
 
-      if (last !== undefined) {
-        yield* release(last)
+      if (victim) {
+        const now = yield* Clock.monotonicTimeNanos
+
+        if (!victim.speculative && now < rotateAt) {
+          return next - 1
+        }
+
+        if (next <= previous) {
+          slice = Math.min(slice * 2, Math.max(...pending.map((entry) => entry.timeout)))
+        }
+
+        previous = next
+        rotateAt = now + BigInt(slice) * 1_000_000n
+        yield* release(victim.ticket.row.id)
       }
+    } else if (active.size <= capacity) {
+      previous = 0
+      slice = poll
+      rotateAt = 0n
     }
+
+    skipped = undefined
 
     return next === undefined ? undefined : next - 1
   })
 
   const resume = () => (skipped === undefined ? undefined : skipped - 1)
 
-  return { active, start, reconcile, flush, wait, rotate, resume }
+  return { active, start, reconcile, flush, wait, rotate, resume, slice: () => slice }
 }

@@ -1,4 +1,4 @@
-import { Cause, Effect, Equal, Metric } from "effect"
+import { Cause, Effect, Equal, Exit, Fiber, Metric } from "effect"
 import { Invalid } from "./Errors.js"
 import * as Job from "./Job.js"
 import * as Model from "./Model.js"
@@ -61,11 +61,7 @@ const execute = Effect.fnUntraced(function* <R>(
             return Effect.succeed(halted(state))
           }
 
-          // A handler can interrupt itself. Only isolate that invocation; the
-          // surrounding race still responds to shutdown, timeout and lease loss.
-          return prepared
-            .invoke(claim)
-            .pipe(Effect.catchCauseIf(Cause.hasInterruptsOnly, () => Effect.undefined))
+          return prepared.invoke(claim)
         })
     }),
     Effect.provideService(Job.Current, current),
@@ -82,7 +78,20 @@ const execute = Effect.fnUntraced(function* <R>(
     })
   )
 
-  const settlement = yield* Effect.raceFirst(invoke, monitor(storage, claim, options))
+  // An actual interruption of the handler fiber cannot be caught in that
+  // fiber. Observe its exit from the race participant that owns its lifetime.
+  const attempt = Effect.gen(function* () {
+    const child = yield* Effect.forkChild(invoke, { startImmediately: true })
+    const exit = yield* Fiber.await(child)
+
+    if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) {
+      return undefined
+    }
+
+    return yield* exit
+  })
+
+  const settlement = yield* Effect.raceFirst(attempt, monitor(storage, claim, options))
 
   if (settlement === undefined) {
     return undefined

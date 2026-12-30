@@ -130,7 +130,8 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
   const capacity = yield* Semaphore.make(options.capacity)
   const observe = storage.nextWakeUp(jobs)
 
-  const routing = (scope: Scope.Scope) => Routing.make(scope, storage, compiled, options.capacity)
+  const routing = (scope: Scope.Scope) =>
+    Routing.make(scope, storage, compiled, options.capacity, options.poll)
 
   let continuation: Cursor | undefined
   let routeContinuation = 0
@@ -256,7 +257,7 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
                 : options.poll - elapsed
 
             if (due.length > 0 && !started && routes.resume() !== undefined && routeScans > 0) {
-              const slice = budget === undefined ? options.poll : Math.min(options.poll, budget / 2)
+              const slice = budget === undefined ? routes.slice() : budget / 2
 
               if (Option.isNone(yield* Effect.timeoutOption(routes.wait(), slice))) {
                 after = (yield* routes.rotate) ?? after
