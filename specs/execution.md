@@ -409,8 +409,11 @@ for byte. This switch needs no DDL. Keep the two versions separate on rollback
 as well.
 
 **Upgrading from alpha.6:** Use separate tables.
-The alpha.6 worker and its dependency lock are preserved at
-`ebe1ae9956c9b8f4256440cd9fea120ab1f99871`. Keep that deployment and its
+For the npm package `0.1.0-alpha.6`, the matching worker source and lock are at
+`e3b574f5dc34b5bb1d788e5499e54d60b7ce8038`. The later pre-rewrite snapshot
+`ebe1ae9956c9b8f4256440cd9fea120ab1f99871` uses the same version string but
+also includes optional attempt history, repeat schedules and flows. Identify
+the exact deployed artifact before recovery. Keep that deployment and its
 contract versions available through the recovery window. Stop the old
 producers and repeat schedules, drain pending work, recover expired claims
 with their original policy, and reconcile uncertain deliveries and outstanding

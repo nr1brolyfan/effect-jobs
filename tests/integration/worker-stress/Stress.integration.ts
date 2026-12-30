@@ -81,7 +81,7 @@ it.live("recovers committed deliveries across seeded process kills under identic
     const victims = Array.take(yield* Random.shuffle(slots).pipe(Random.withSeed(seed)), 3)
     yield* Console.log("PostgreSQL process stress", { seed, victims })
     const instance = yield* Fixture.database
-    yield* Fixture.wait(instance)
+    yield* Fixture.wait(instance).pipe(Effect.timeout("30 seconds"))
 
     yield* Effect.gen(function* () {
       const db = yield* Fixture.migrate()

@@ -4,8 +4,8 @@ The [execution contract](execution.md) governs this release. The
 [design proposal](job-api-design-proposal.md) records alternatives and research.
 The decision numbers below identify the enduring questions; their answers
 apply to the new protocol. For recovery use the original
-[owner decisions D1–D8](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/architecture-decisions.md),
-[worker and dependency lock](https://github.com/nr1brolyfan/effect-jobs/tree/ebe1ae9956c9b8f4256440cd9fea120ab1f99871)
+[owner decisions D1–D8](https://github.com/nr1brolyfan/effect-jobs/blob/e3b574f5dc34b5bb1d788e5499e54d60b7ce8038/specs/architecture-decisions.md),
+[published alpha.6 worker and dependency lock](https://github.com/nr1brolyfan/effect-jobs/tree/e3b574f5dc34b5bb1d788e5499e54d60b7ce8038)
 and [cutover procedure](execution.md#cutover-and-recovery).
 
 ## D1 — One package, explicit installation

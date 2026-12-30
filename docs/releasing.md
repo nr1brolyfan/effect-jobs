@@ -40,6 +40,19 @@ contract on the same inputs. Report each failure and skipped check, including
 hosted status, and provide cleanup evidence. Include the commit and tree IDs,
 lock hashes, inventory, SHA256, SHA512, integrity and receipts in the handoff.
 
+## Extended local checks
+
+For this release, run the [lifecycle properties](../tests/execution/README.md)
+and [multi-process recovery test](../tests/integration/worker-stress/README.md).
+Then run the [PostgreSQL soak](../tests/benchmarks/postgresql/README.md)
+on an otherwise idle machine. Keep routine CI on the short smoke workload.
+
+```sh
+EFFECT_JOBS_LIFECYCLE_EXTENDED=1 bun run test --project workspace tests/execution/Lifecycle.test.ts
+bun run test:postgresql:stress
+bun run soak:postgresql --run --duration 1800 --rate 100 --workers 3
+```
+
 ## Owner decisions
 
 Local qualification stops before publication. Hosted qualification uses

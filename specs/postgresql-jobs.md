@@ -3,7 +3,7 @@
 Use `import * as Postgres from "effect-jobs/postgres"`. Follow the
 [Drizzle binding contract](drizzle-compatibility.md) and
 [execution contract](execution.md). For an existing alpha.6 deployment use
-its [PostgreSQL contract](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/postgresql-jobs.md)
+its [PostgreSQL contract](https://github.com/nr1brolyfan/effect-jobs/blob/e3b574f5dc34b5bb1d788e5499e54d60b7ce8038/specs/postgresql-jobs.md)
 and [cutover procedure](execution.md#cutover-and-recovery).
 
 ## Schema and ownership

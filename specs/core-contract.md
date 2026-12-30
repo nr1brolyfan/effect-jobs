@@ -3,7 +3,7 @@
 Use the [execution contract](execution.md) for transaction boundaries,
 telemetry and maintenance. These rules apply to the [root exports](../src/index.ts)
 `Job`, `Jobs`, `Policy`, `Retry`, `Trigger`, `Run` and `Payload`.
-For old data use the [alpha.6 core contract](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/core-contract.md).
+For old data use the [alpha.6 core contract](https://github.com/nr1brolyfan/effect-jobs/blob/e3b574f5dc34b5bb1d788e5499e54d60b7ce8038/specs/core-contract.md).
 
 ## Declaration and installation
 

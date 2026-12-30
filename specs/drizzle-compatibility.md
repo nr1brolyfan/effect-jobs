@@ -6,7 +6,7 @@ from [2d5cc5bb70c47cbba6ce7c9f1a04503073b91caf](https://github.com/drizzle-team/
 Use the [immutable preview URL](https://pkg.pr.new/drizzle-team/drizzle-orm/drizzle-orm@2d5cc5bb70c47cbba6ce7c9f1a04503073b91caf)
 and verify the resolved bytes against the lock. A moving PR reference, RC
 tag or later official release needs independent qualification. For an old
-installation follow the [alpha.6 dependency contract](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/drizzle-compatibility.md).
+installation follow the [alpha.6 dependency contract](https://github.com/nr1brolyfan/effect-jobs/blob/e3b574f5dc34b5bb1d788e5499e54d60b7ce8038/specs/drizzle-compatibility.md).
 
 ## Database selection
 

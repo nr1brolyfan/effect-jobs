@@ -71,6 +71,7 @@
     "soak:postgresql": "node tests/benchmarks/postgresql/Run.ts",
     "test:soak": "vp test run --project workspace tests/benchmarks/postgresql/Support.test.ts",
     "test:postgresql:crash": "node node_modules/vitest/vitest.mjs run --config tests/postgresql/vitest.config.ts tests/integration/worker-crash",
+    "test:postgresql:stress": "node node_modules/vitest/vitest.mjs run --config tests/integration/worker-stress/vitest.config.ts",
     "test:postgresql:node": "node node_modules/vitest/vitest.mjs run --config tests/runtime/vitest.config.ts && node node_modules/vitest/vitest.mjs run --config tests/postgresql/vitest.config.ts tests/postgresql",
     "test:postgresql:bun": "bun --no-env-file --bun node_modules/vitest/vitest.mjs run --config tests/runtime/vitest.config.ts && bun --no-env-file --bun node_modules/vitest/vitest.mjs run --config tests/postgresql/vitest.config.ts",
     "test:sqlite:bun": "bun --no-env-file --bun node_modules/vitest/vitest.mjs run --config tests/runtime/vitest.config.ts --exclude '**/Postgres.runtime.ts'",
