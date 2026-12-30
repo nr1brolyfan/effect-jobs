@@ -28,7 +28,7 @@ const activity = pgTable("pg_stat_activity", { database: text("datname"), state:
 export const workload = (options: ReturnType<typeof plan>) =>
   Effect.gen(function* () {
     const instance = yield* Fixture.database
-    yield* Fixture.wait(instance)
+    yield* Fixture.wait(instance).pipe(Effect.timeout("30 seconds"))
 
     return yield* Effect.gen(function* () {
       const db = yield* Fixture.migrate()
