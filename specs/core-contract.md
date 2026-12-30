@@ -40,7 +40,7 @@ outermost commit. Observe it outside the producer transaction.
 
 | Option | Rule |
 | --- | --- |
-| `key` | Optional, 1–256 string code units without NUL. Omission requests a fresh run. |
+| `key` | Optional, 1–256 UTF-16 code units without NUL or unpaired surrogates. Omission requests a fresh run. |
 | `at` or `delay` | At most one. A UTC `DateTime.Utc` or epoch milliseconds sets absolute availability. Delay is relative to the storage sample and defaults to zero. Past times are eligible immediately. |
 | `deadline` | Strictly after both the sample and availability. At equality the run is ineligible, including while paused. |
 | `priority` | Signed 32-bit integer, default zero. Higher values sort first among eligible candidates. |
@@ -109,7 +109,16 @@ new dispatch and gives active work time to settle. Unfinished leases need
 The [worker](../src/core/Worker.ts) routes decoded input before claiming.
 Routing persists settings, resolved keys and handler queue override. An
 unrouted submission still depends on the next compatible installation.
-Keep routing deterministic. Attempts run in their own scopes outside SQL.
+Keep routing deterministic, interruptible and safe to repeat. A worker can
+decode several inputs concurrently, pass a slow decoder to reach independent
+work, or interrupt a speculative decode and try it again. Interruption alone
+never records `InvalidData`. `Jobs.run` can keep decoding between polls.
+`Jobs.drain` closes outstanding decoders before returning; set a budget to
+bound a pass when codecs can block. No claim is taken during routing.
+
+Attempts run in their own scopes outside SQL. Handler finalizers see the
+handler's exit before classification. A handler that interrupts itself leaves
+its lease for recovery while other runs can finish.
 `Job.Current` supplies `id`, one-based `attempt`, `metadata`,
 `checkCancellation` and `progress({ completed, total, failed? })`. Counts
 are nonnegative integers with completed plus failed at most total.

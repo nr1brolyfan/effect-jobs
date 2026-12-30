@@ -56,9 +56,17 @@ const execute = Effect.fnUntraced(function* <R>(
       onFailure: () => invalid,
       // Both the claim commit and input decoding can outlast the lease.
       onSuccess: (prepared) =>
-        Effect.flatMap(storage.check(claim), (state) =>
-          state === "Running" ? prepared.invoke(claim) : Effect.succeed(halted(state))
-        )
+        Effect.flatMap(storage.check(claim), (state) => {
+          if (state !== "Running") {
+            return Effect.succeed(halted(state))
+          }
+
+          // A handler can interrupt itself. Only isolate that invocation; the
+          // surrounding race still responds to shutdown, timeout and lease loss.
+          return prepared
+            .invoke(claim)
+            .pipe(Effect.catchCauseIf(Cause.hasInterruptsOnly, () => Effect.undefined))
+        })
     }),
     Effect.provideService(Job.Current, current),
     Effect.scoped,
@@ -73,6 +81,10 @@ const execute = Effect.fnUntraced(function* <R>(
   )
 
   const settlement = yield* Effect.raceFirst(invoke, monitor(storage, claim, options))
+
+  if (settlement === undefined) {
+    return undefined
+  }
 
   const status = yield* storage.settle(claim, settlement).pipe(Telemetry.observe("Jobs.settle"))
 
@@ -131,23 +143,13 @@ export const run = Effect.fnUntraced(function* <R>(
   )
 })
 
-/** Decode outside the transaction. Invalid input is terminal and cannot block the head of the queue. */
-export const route = Effect.fnUntraced(function* <R>(
-  storage: Store.Service,
-  handlers: ReadonlyMap<string, Job.Compiled<R>>,
-  ticket: Store.Ticket
-) {
-  const handler = handlers.get(Model.identity(ticket.row))
-
-  if (handler) {
-    const policy = yield* handler.prepare(ticket.input, null).pipe(
-      Effect.scoped,
-      Effect.matchCauseEffect({
-        onFailure: (cause) => (Cause.hasInterrupts(cause) ? Effect.interrupt : Effect.succeed(null)),
-        onSuccess: (prepared) => Effect.succeed(prepared.execution)
-      })
-    )
-
-    yield* storage.route(ticket, policy)
-  }
-})
+/** Only completed decoding can authorize a routing write, including InvalidData. */
+export const decode = <R>(handler: Job.Compiled<R>, ticket: Store.Ticket) =>
+  handler.prepare(ticket.input, null).pipe(
+    Effect.scoped,
+    Effect.matchCauseEffect({
+      onFailure: (cause) => (Cause.hasInterrupts(cause) ? Effect.interrupt : Effect.succeed(null)),
+      onSuccess: (prepared) => Effect.succeed(prepared.execution)
+    }),
+    Telemetry.observe("Jobs.route")
+  )

@@ -169,6 +169,7 @@ it.effect(
         yield* Deferred.await(entered)
         expect(active).toBe(1)
         yield* Fiber.interrupt(fiber)
+        expect(Exit.hasInterrupts(yield* Fiber.await(fiber))).toBe(true)
         expect(active).toBe(0)
         const second = yield* task.submit()
         yield* TestClock.adjust(99)

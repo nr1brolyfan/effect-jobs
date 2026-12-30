@@ -20,6 +20,7 @@ import * as Executor from "./Executor.js"
 import type * as Job from "./Job.js"
 import * as Model from "./Model.js"
 import * as Policy from "./Policy.js"
+import * as Routing from "./Routing.js"
 import { type Cursor, type Observation, type OperationError, type ScheduleWake, Store } from "./Store.js"
 import * as Telemetry from "./Telemetry.js"
 import * as Time from "./Time.js"
@@ -128,9 +129,17 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
 
   const capacity = yield* Semaphore.make(options.capacity)
   const observe = storage.nextWakeUp(jobs)
-  let continuation: Cursor | undefined
 
-  const cycle = Effect.fnUntraced(function* (input: DrainOptions, stopping: () => boolean) {
+  const routing = (scope: Scope.Scope) => Routing.make(scope, storage, compiled, options.capacity)
+
+  let continuation: Cursor | undefined
+  let routeContinuation = 0
+
+  const cycle = Effect.fnUntraced(function* (
+    input: DrainOptions,
+    routes: ReturnType<typeof routing>,
+    stopping?: () => boolean
+  ) {
     const limit = input.limit ?? options.capacity
 
     if (!Schema.is(Batch)(limit)) {
@@ -138,12 +147,16 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
     }
 
     const budget = input.budget === undefined ? undefined : yield* Time.millis(input.budget, "budget")
+    let after = routeContinuation
+    let nextRoute = after
+    routeContinuation = 0
     let recovered = 0
     let triggered = 0
     let remaining = limit
     let started = 0
     let settled = 0
     let scans = Math.max(100, 4 * limit)
+    let routeScans = scans
     // Busy keys that fill a complete scan must not hide independent work on every poll.
     let cursor = continuation
     let resume = cursor !== undefined
@@ -167,21 +180,42 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
       triggered = yield* storage.tick(jobs, limit).pipe(bounded)
       yield* Metric.update(Telemetry.occurrences, triggered).pipe(Telemetry.record)
 
-      while (remaining > 0 && scans > 0 && !stopping()) {
-        const amount = Math.min(scans, Math.max(remaining, 32))
-        const pending = yield* storage.pendingRoutes(jobs, amount)
+      const began = yield* Clock.monotonicTimeNanos
+      let observedAt: number | undefined
+      yield* routes.flush
+      after = (yield* routes.rotate) ?? after
+      let wrap = after > 0
 
-        yield* Effect.forEach(
-          pending,
-          (ticket) => Executor.route(storage, compiled, ticket).pipe(Telemetry.observe("Jobs.route")),
-          {
-            concurrency: options.capacity,
-            discard: true
-          }
-        )
+      while (remaining > 0 && scans > 0 && !stopping?.()) {
+        // Spending the last routing scan must still leave room to flush a
+        // completed decoder, select its candidate and claim it.
+        const amount = Math.min(routeScans, Math.max(remaining, 32))
+        const pending = amount > 0 ? yield* storage.pendingRoutes(jobs, amount, after) : []
+        routeScans -= pending.length
+        const more = amount > 0 && pending.length >= amount
 
-        const candidates = yield* storage.candidates(jobs, Math.min(remaining, amount), cursor)
-        scans -= Math.max(pending.length, candidates.length, 1)
+        if (amount > 0) {
+          yield* routes.reconcile(pending, after, more)
+        }
+
+        if (observedAt === undefined && pending.some(({ row }) => row.availableAt > row.updatedAt)) {
+          observedAt = (yield* observe).observedAt
+        }
+
+        yield* Effect.forEach(pending, (ticket) => routes.start(ticket, observedAt ?? Time.maximum), {
+          concurrency: options.capacity,
+          discard: true
+        })
+
+        if (amount > 0) {
+          after = pending.at(-1)?.sequence ?? after
+          nextRoute = more ? after : 0
+        }
+
+        yield* routes.flush
+
+        const candidates = yield* storage.candidates(jobs, Math.min(remaining, scans), cursor)
+        scans -= Math.max(candidates.length, 1)
 
         if (candidates.length === 0) {
           if (resume && cursor && !started && scans > 0) {
@@ -190,7 +224,48 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
             continue
           }
 
-          if (pending.length >= amount) {
+          if (more && routeScans > 0) {
+            continue
+          }
+
+          if (wrap && !started && pending.length === 0 && routeScans > 0 && !routes.active.size) {
+            wrap = false
+            after = 0
+            continue
+          }
+
+          if (routes.resume() !== undefined && routes.active.size <= options.capacity && routeScans > 0) {
+            after = (yield* routes.rotate) ?? after
+            continue
+          }
+
+          if (!stopping && routes.active.size > 0 && scans > 0) {
+            // Share one speculative wait across the whole scan. A due input
+            // can use the full drain budget while no other work has started.
+            const now = observedAt ?? Time.maximum
+
+            const due = Array.from(routes.active.values()).filter(
+              ({ ticket }) => Model.ready(ticket.row.state) && ticket.row.availableAt <= now
+            )
+
+            const elapsed = Number((yield* Clock.monotonicTimeNanos) - began) / 1e6
+
+            const wait =
+              due.length > 0 && !started
+                ? (budget ?? Math.max(...due.map(({ timeout }) => timeout)) - elapsed)
+                : options.poll - elapsed
+
+            if (due.length > 0 && !started && routes.resume() !== undefined && routeScans > 0) {
+              const slice = budget === undefined ? options.poll : Math.min(options.poll, budget / 2)
+
+              if (Option.isNone(yield* Effect.timeoutOption(routes.wait(), slice))) {
+                after = (yield* routes.rotate) ?? after
+              }
+            } else if (wait <= 0 || Option.isNone(yield* Effect.timeoutOption(routes.wait(), wait))) {
+              break
+            }
+
+            cursor = undefined
             continue
           }
 
@@ -207,7 +282,7 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
               Effect.suspend(() => {
                 const handler = compiled.get(Model.identity(ticket.row))
 
-                return !handler || stopping()
+                return !handler || stopping?.()
                   ? Effect.undefined
                   : Effect.andThen(
                       Telemetry.acquired(waiting),
@@ -228,12 +303,18 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
 
         cursor = started !== before ? undefined : candidates.at(-1)
       }
+
+      yield* routes.flush
     }).pipe(Effect.updateContext((current: Context.Context<never>) => Context.merge(current, context)))
 
     const timedOut =
       budget === undefined
         ? yield* Effect.as(work, false)
         : Option.isNone(yield* Effect.timeoutOption(work, budget))
+
+    if (routeScans <= 0 || timedOut) {
+      routeContinuation = started === 0 ? (routes.resume() ?? nextRoute) : nextRoute
+    }
 
     if (cursor && scans <= 0) {
       continuation = {
@@ -253,17 +334,18 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
       recovered,
       triggered,
       ...(yield* observe),
-      exhausted: timedOut || remaining === 0 || scans <= 0
+      exhausted: timedOut || remaining === 0 || scans <= 0 || routeScans <= 0
     } satisfies Report
   }, Telemetry.observe("Jobs.drain"))
 
-  const drain = (options: DrainOptions = {}) => cycle(options, () => false)
+  const drain = (options: DrainOptions = {}) => Effect.scopedWith((scope) => cycle(options, routing(scope)))
 
   const run = Effect.gen(function* () {
+    const routes = routing(yield* Effect.scope)
     let stopping = false
 
     while (true) {
-      const fiber = yield* Effect.forkChild(cycle({}, () => stopping))
+      const fiber = yield* Effect.forkChild(cycle({}, routes, () => stopping))
 
       const report = yield* Fiber.join(fiber).pipe(
         Effect.onInterrupt(() => {
@@ -279,10 +361,14 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
             ? options.poll
             : Math.min(report.nextWakeUp - report.observedAt, options.poll)
 
-        yield* Effect.sleep(delay)
+        if (routes.active.size > 0) {
+          yield* Effect.timeoutOption(routes.wait(), delay)
+        } else {
+          yield* Effect.sleep(delay)
+        }
       }
     }
-  })
+  }).pipe(Effect.scoped)
 
   const time = (observation: Observation) => observation.nextWakeUp
 

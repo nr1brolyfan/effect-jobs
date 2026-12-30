@@ -13,7 +13,8 @@ authorized `Jobs.Admin` service.
    successful nested `Jobs.transaction` may still roll back.
 2. Follow the run ID across worker invocations. `Jobs.drain` reports started,
    settled, recovered and triggered counts and `timedOut`. `Jobs.route`
-   prepares execution settings. `Jobs.claim` can return `job.skipped` when
+   measures decoding and preparation of execution settings. The worker
+   persists a completed route in a separate transaction. `Jobs.claim` can return `job.skipped` when
    no claim was acquired.
 3. Check `job.queue` and `job.attempt` on `Jobs.execute`. Look for
    `job.failure`, `job.retry` (`Domain` or `Transient`) and `job.retry_at`.
