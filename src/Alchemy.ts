@@ -20,7 +20,7 @@ import * as Policy from "./core/Policy.ts"
 import { Store, type OperationError } from "./core/Store.ts"
 import * as Telemetry from "./core/Telemetry.ts"
 import * as Time from "./core/Time.ts"
-import { Batch, Worker, drain, type DrainOptions } from "./core/Worker.ts"
+import { Batch, Worker, drain, resumeScans, type DrainOptions } from "./core/Worker.ts"
 import * as Sqlite from "./Sqlite.ts"
 
 interface Pass extends DrainOptions {
@@ -240,6 +240,8 @@ export const coordinator = Effect.fnUntraced(function* <E, R>(
   const callbackName = `effect-jobs/remote/${name}`
   const lock = yield* Semaphore.make(1)
   const generation = yield* Ref.make(0)
+  // Both one-shot wakes and repairs continue the same instance's scan.
+  const worker = resumeScans(installation)
 
   const request = (current: Alchemy.CallbackStatus | undefined) =>
     scheduleIndependent(
@@ -251,7 +253,7 @@ export const coordinator = Effect.fnUntraced(function* <E, R>(
     const before = yield* Ref.get(generation)
 
     const report = yield* drain({ limit, budget }).pipe(
-      Effect.provide(installation, { local: true }),
+      Effect.provide(worker, { local: true }),
       Effect.timeout(budget + 5_000)
     )
 

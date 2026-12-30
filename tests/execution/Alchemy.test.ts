@@ -20,6 +20,7 @@ import * as Layer from "effect/Layer"
 import * as Match from "effect/Match"
 import * as MutableRef from "effect/MutableRef"
 import * as Schema from "effect/Schema"
+import * as SchemaGetter from "effect/SchemaGetter"
 import type * as Scope from "effect/Scope"
 import * as TestClock from "effect/testing/TestClock"
 import { coordinator } from "../../src/Alchemy.ts"
@@ -181,6 +182,65 @@ const setup = Effect.fnUntraced(function* (repairInterval: number, failFirst: bo
   )
 
   return { ...alarms, ...host }
+})
+
+it.effect.each([
+  { source: "drain", repairInterval: 60_000 },
+  { source: "repair", repairInterval: 1_000 }
+])("resumes routing in a fresh installation on the next $source", ({ source, repairInterval }) => {
+  const slow = Job.make("Slow", {
+    input: Schema.String.pipe(
+      Schema.decodeTo(Schema.String, {
+        decode: SchemaGetter.transformEffect((value) => Effect.as(Effect.sleep(500), value)),
+        encode: SchemaGetter.passthrough()
+      })
+    )
+  })
+
+  const producer = Jobs.client(Jobs.make("Remote").pipe(Jobs.add(slow), Jobs.add(Work))).pipe(
+    Layer.provideMerge(TestJobs.layer),
+    Layer.merge(RuntimeContext.phantom)
+  )
+
+  return Effect.gen(function* () {
+    const alarms = scheduler()
+    const closed = MutableRef.make(0)
+
+    const installation = Jobs.worker(
+      slow.handle(() => Effect.void),
+      Work.handle(Effect.succeed),
+      { capacity: 1, pollInterval: 100 }
+    ).pipe(Layer.tap(() => Effect.addFinalizer(() => Effect.sync(() => MutableRef.increment(closed)))))
+
+    const host = yield* coordinator("remote", installation, {
+      limit: 1,
+      budget: 1_000,
+      repairInterval
+    }).pipe(Effect.provideService(Callbacks, alarms))
+
+    yield* host.arm
+
+    yield* Effect.forEach(Array.from({ length: 100 }), () => slow.submit("future", { delay: 60_000 }), {
+      discard: true
+    })
+
+    const ready = yield* Work.submit("ready")
+    yield* host.wake
+
+    const fire = Effect.fnUntraced(function* (id: string) {
+      const pass = yield* Effect.forkChild(alarms.fire(id), { startImmediately: true })
+      yield* TestClock.adjust(100)
+      yield* Fiber.join(pass)
+    })
+
+    yield* fire("drain")
+    expect(MutableRef.get(closed)).toBe(1)
+    expect((yield* ready.status)._tag).toBe("Queued")
+    expect(alarms.next()).toBe(1_100)
+    yield* fire(source)
+    expect(MutableRef.get(closed)).toBe(2)
+    expect(yield* ready.status).toMatchObject({ _tag: "Succeeded", attempt: 1 })
+  }).pipe(Effect.provide(producer))
 })
 
 it.effect("a sibling callback can wake the coordinator without passing on its retry delay", () =>

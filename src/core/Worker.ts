@@ -69,6 +69,20 @@ export class Worker extends Context.Service<Worker, Service>()("effect-jobs/Work
 
 export const Batch = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))
 
+const makeCursors = () => ({
+  candidates: MutableRef.make(Option.none<Cursor>()),
+  routes: MutableRef.make(0)
+})
+
+const ScanCursors = Context.Reference<Option.Option<ReturnType<typeof makeCursors>>>(
+  "effect-jobs/Worker/ScanCursors",
+  { defaultValue: Option.none }
+)
+
+/** Rebuild the worker on each pass while retaining only its bounded scan positions. */
+export const resumeScans = <E, R>(installation: Layer.Layer<Worker, E, R>) =>
+  installation.pipe(Layer.provide(Layer.succeed(ScanCursors, Option.some(makeCursors()))))
+
 type Component<R> = Catalog.Binding<Contract, R> | Trigger<R>
 type Requirements<C> =
   C extends Trigger<infer R> ? R : Exclude<Catalog.Requirements<C>, Scope.Scope | Tracer.ParentSpan>
@@ -76,6 +90,7 @@ type Requirements<C> =
 // Keep dependencies of the installed handlers, but never pin the installing
 // request's parent span, annotations or resource scope for a later invocation.
 const services = Context.omit(
+  ScanCursors,
   Scope.Scope,
   Clock.Clock,
   Tracer.Tracer,
@@ -147,8 +162,7 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
   const routing = (scope: Scope.Scope) =>
     Routing.make(scope, storage, compiled, options.capacity, options.poll)
 
-  const continuation = MutableRef.make(Option.none<Cursor>())
-  const routeContinuation = MutableRef.make(0)
+  const cursors = Option.getOrElse(yield* ScanCursors, makeCursors)
 
   const cycle = Effect.fnUntraced(function* (
     input: DrainOptions,
@@ -167,13 +181,13 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
     })
 
     // Keep progress accessible even when a timed drain interrupts the scan.
-    const nextRoute = MutableRef.make(MutableRef.getAndSet(routeContinuation, 0))
+    const nextRoute = MutableRef.make(MutableRef.getAndSet(cursors.routes, 0))
     const counts = MutableRef.make({ recovered: 0, triggered: 0, started: 0, settled: 0 })
     const remaining = () => limit - MutableRef.get(counts).started
     const scans = MutableRef.make(Math.max(100, 4 * limit))
     const routeScans = MutableRef.make(MutableRef.get(scans))
     // Busy keys that fill a complete scan must not hide independent work on every poll.
-    const cursor = MutableRef.make(MutableRef.getAndSet(continuation, Option.none()))
+    const cursor = MutableRef.make(MutableRef.getAndSet(cursors.candidates, Option.none()))
     const resume = MutableRef.make(Option.isSome(MutableRef.get(cursor)))
 
     const onClaim = () => {
@@ -420,7 +434,7 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
       const next = MutableRef.get(nextRoute)
 
       MutableRef.set(
-        routeContinuation,
+        cursors.routes,
         Boolean.match(progress.started === 0, {
           onTrue: () => routes.resume() ?? next,
           onFalse: () => next
@@ -434,7 +448,7 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
         onNone: () => undefined,
         onSome: ({ sequence, row }) =>
           MutableRef.set(
-            continuation,
+            cursors.candidates,
             Option.some({
               sequence,
               row: { priority: row.priority, availableAt: row.availableAt }
