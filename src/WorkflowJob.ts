@@ -148,25 +148,39 @@ export const execute = Effect.fnUntraced(function* <J extends Job.Contract>(
     "job.version": job.version
   })
 
-  // The WorkflowEngine.deferredResult span would retain the encoded receipt.
-  const outcome = yield* DurableDeferred.await(deferred).pipe(Effect.withTracerEnabled(false))
+  const consume = Effect.fnUntraced(function* (outcome: Model.Receipt) {
+    waiting = false
 
-  // A parked sibling must wait for an asynchronous release and decode before
-  // it can suspend this run. Only the deferred itself is a suspension point.
-  return yield* Workflow.wrapActivityResult(
+    if (outcome.id !== address.id || Model.identity(outcome) !== Model.identity(job)) {
+      return yield* corrupt()
+    }
+
+    yield* Effect.uninterruptible(client.storage.release(address, token, outcome))
+
+    return yield* Handle.decode(job, outcome)
+  })
+
+  // Keep the journal read and consumption in one activity. A sibling can
+  // otherwise suspend the workflow between reading a rejection and decoding it.
+  const cached = yield* Workflow.wrapActivityResult(
     Effect.gen(function* () {
-      waiting = false
+      const engine = yield* WorkflowEngine.WorkflowEngine
+      const exit = yield* engine.deferredResult(deferred).pipe(Effect.withTracerEnabled(false))
 
-      if (outcome.id !== address.id || Model.identity(outcome) !== Model.identity(job)) {
-        return yield* corrupt()
-      }
-
-      yield* Effect.uninterruptible(client.storage.release(address, token, outcome))
-
-      return yield* Handle.decode(job, outcome)
+      return Option.isSome(exit) ? Option.some(yield* consume(yield* exit.value)) : Option.none()
     }),
     () => false
   )
+
+  if (Option.isSome(cached)) {
+    return cached.value
+  }
+
+  // Register and re-read outside the activity: await must be free to suspend,
+  // and a delivery between the two reads must still be observed.
+  const outcome = yield* DurableDeferred.await(deferred).pipe(Effect.withTracerEnabled(false))
+
+  return yield* Workflow.wrapActivityResult(consume(outcome), () => false)
 }, Telemetry.observe("WorkflowJob.execute"))
 
 const send = Effect.fnUntraced(function* (storage: Service, id: string, pending?: Notification) {

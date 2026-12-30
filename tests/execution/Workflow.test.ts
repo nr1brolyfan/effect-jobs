@@ -1,7 +1,19 @@
 import assert from "node:assert/strict"
 import { inspect } from "node:util"
 import { expect, it } from "@effect/vitest"
-import { Deferred, Effect, Exit, Fiber, Layer, Metric, Option, Schema, Stream, Tracer } from "effect"
+import {
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Metric,
+  Option,
+  Scheduler,
+  Schema,
+  Stream,
+  Tracer
+} from "effect"
 import { TestClock } from "effect/testing"
 import { Activity, DurableDeferred, Workflow, WorkflowEngine } from "effect/workflow"
 import { Job, Jobs } from "../../src/index.js"
@@ -239,10 +251,17 @@ it.effect.each(["retained", "purged"])("replays the same %s rejection under Acti
   }).pipe(Effect.provide(layer))
 )
 
-it.effect.each(["Queued", "Running"])("cancels a %s sibling when a parallel step fails on replay", (state) =>
+it.effect.each([
+  { state: "Queued", ops: 2048 },
+  { state: "Queued", ops: 5 },
+  { state: "Running", ops: 2048 },
+  { state: "Running", ops: 5 }
+])("cancels a $state sibling when a parallel step fails on replay (yield after $ops ops)", ({ state, ops }) =>
   Effect.gen(function* () {
     const entered = yield* Deferred.make<void>()
     const finish = yield* Deferred.make<number>()
+    const consuming = yield* Deferred.make<void>()
+    const proceed = yield* Deferred.make<void>()
     const client = yield* Jobs.Client
 
     // Let the sibling reach its durable wait while the rejection is still being consumed.
@@ -253,7 +272,12 @@ it.effect.each(["Queued", "Running"])("cancels a %s sibling when a parallel step
         release: (address, token, receipt) => {
           const release = client.storage.release(address, token, receipt)
 
-          return receipt && state === "Running" ? Effect.delay(release, 1) : release
+          return receipt && state === "Running"
+            ? Deferred.succeed(consuming, undefined).pipe(
+                Effect.andThen(Deferred.await(proceed)),
+                Effect.andThen(release)
+              )
+            : release
         }
       }
     } satisfies Jobs.Client["Service"]
@@ -269,6 +293,7 @@ it.effect.each(["Queued", "Running"])("cancels a %s sibling when a parallel step
       const branches = state === "Queued" ? ([failure, pending] as const) : ([pending, failure] as const)
 
       return Effect.all(branches, { concurrency: "unbounded" }).pipe(
+        Effect.provideService(Scheduler.MaxOpsBeforeYield, ops),
         Effect.map(([first, second]) => first + second),
         Effect.mapError((error) => (typeof error === "string" ? error : error._tag))
       )
@@ -291,7 +316,12 @@ it.effect.each(["Queued", "Running"])("cancels a %s sibling when a parallel step
       const status = Effect.map(rows, (runs) => runs.find((run) => run.priority === 0)?._tag)
       expect(yield* status).toBe(state)
       expect((yield* WorkflowJob.dispatch()).delivered).toBe(1)
-      yield* TestClock.adjust(1)
+
+      if (drain) {
+        yield* Deferred.await(consuming)
+        yield* Deferred.succeed(proceed, undefined)
+      }
+
       yield* wait(execution, "Complete")
       expect(yield* Effect.flip(Process.execute({ id: 12 }))).toBe("Rejected")
 

@@ -303,7 +303,11 @@ engine that durably accepts early and duplicate signals. The deferred contains
 the run identity and encoded outcome. Protect the workflow journal as result
 storage and keep tokens private.
 
-Delivery acknowledgement removes the pending notification. Consumption
+Delivery acknowledgement removes the pending notification. On replay,
+the step reading a recorded result keeps the workflow active through
+receipt validation, release and decoding. A missing result enters the
+engine's durable wait, which registers interest and checks again so that
+delivery between the two reads can still wake the step. Consumption
 checks the run identity and, while pinned, the stored receipt. It releases
 the retention pin, including when delivery preceded the activity journal.
 Replaying the release after cleanup is safe. The original termination time
