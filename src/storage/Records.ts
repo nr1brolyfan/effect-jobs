@@ -161,7 +161,8 @@ export const submit = Effect.fnUntraced(function* (storage: Storage, input: Mode
         )
 
         return yield* existing(storage.queries, input, `w:${key}`).pipe(
-          Effect.filterOrFail(Predicate.isNotUndefined, invalid)
+          Effect.filterOrFail(Predicate.isNotUndefined, invalid),
+          Effect.map((row) => ({ row, submission: "Existing" as const }))
         )
       })
   })
@@ -184,7 +185,8 @@ export const insert = Effect.fnUntraced(function* (
         )
 
         return yield* existing(q, input, key).pipe(
-          Effect.filterOrFail(Predicate.isNotUndefined, Queries.writeError)
+          Effect.filterOrFail(Predicate.isNotUndefined, Queries.writeError),
+          Effect.map((row) => ({ row, submission: "Existing" as const }))
         )
       }),
     onTrue: () =>
@@ -202,7 +204,7 @@ export const insert = Effect.fnUntraced(function* (
           storage.client.wake(Math.min(row.availableAt, row.deadline ?? maximum))
         ).pipe(Effect.when(Effect.succeed(!origin.parent)))
 
-        return row
+        return { row, submission: "Inserted" as const }
       })
   })
 })

@@ -19,6 +19,10 @@ import type { Timestamp } from "./Time.js"
 export const Mode = Schema.Literals(["joined", "standalone"])
 export type Mode = typeof Mode.Type
 export type OperationError = StorageError | TransactionRequired
+export interface SubmissionResult {
+  readonly id: string
+  readonly submission: "Inserted" | "Existing"
+}
 export type ClaimPhase = "preparing" | "running"
 
 /** Covers the entire producer effect, including instrumentation before storage entry. */
@@ -70,8 +74,9 @@ export interface Service {
   readonly submit: <R>(
     mode: Mode,
     prepare: (now: number) => Effect.Effect<Model.Submission, Invalid, R>
-  ) => Effect.Effect<string, SubmitError, R>
+  ) => Effect.Effect<SubmissionResult, SubmitError, R>
   readonly read: (address: Model.Address | string) => Effect.Effect<Model.Row, AccessError>
+  readonly exists: (address: Model.Address) => Effect.Effect<boolean, OperationError>
   readonly events: (
     address: Model.Address,
     after: number

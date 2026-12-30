@@ -7,7 +7,7 @@ export const seed = Effect.fnUntraced(function* (job: Job.Contract, encoded: Enc
   const store = yield* Jobs.Store
   const decoder = new TextDecoder()
 
-  return yield* store.submit("standalone", (now) =>
+  const { id } = yield* store.submit("standalone", (now) =>
     Effect.succeed({
       name: job.name,
       version: job.version,
@@ -24,4 +24,6 @@ export const seed = Effect.fnUntraced(function* (job: Job.Contract, encoded: Enc
       }
     })
   )
+
+  return id
 })

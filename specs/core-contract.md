@@ -35,8 +35,10 @@ and [contract tests](../tests/execution/Contracts.test.ts).
 
 `job.submit(input, options?)` requires `Jobs.Client` and input encoding
 services. Void input can be omitted; pass `undefined` before options.
-The Effect returns a typed handle. A joined handle is provisional until the
-outermost commit. Observe it outside the producer transaction.
+The Effect returns a `Run.Submitted` handle. Its `submission` describes this
+call: `Inserted` created the run, `Existing` reused a matching keyed run.
+Unkeyed submissions always insert. Both outcomes are provisional until the
+outermost commit. Observe the handle outside the producer transaction.
 
 | Option | Rule |
 | --- | --- |
@@ -55,7 +57,10 @@ returns the original ID without changing metadata, priority, queue, times
 or lifecycle. Workflow and trigger keys have separate internal prefixes.
 See [submission encoding](../src/core/Codec.ts) and [insertion](../src/storage/Records.ts).
 
-`job.run(id)` reconstructs a handle without reading storage. `status` and
+`job.run(id)` reconstructs a handle without reading storage. Reconstructed
+handles and manual successors have no `submission` field. `exists` reads the
+current namespace and returns false for a missing, purged or mismatched run.
+Catalog, storage and transaction errors propagate. `status` and
 `progress` read current projections; `children` streams child statuses.
 `await` polls until terminal and needs success and error decoding services.
 It decodes `Succeeded`, fails with the declared domain error for a stored

@@ -170,6 +170,7 @@ export const make = (
   | "transaction"
   | "defaultMode"
   | "read"
+  | "exists"
   | "events"
   | "list"
   | "change"
@@ -310,12 +311,19 @@ export const make = (
         Effect.gen(function* () {
           const now = yield* Queries.now
           const submission = yield* prepare(now)
-          const row = yield* Records.submit(storage, submission, now)
+          const result = yield* Records.submit(storage, submission, now)
 
-          return row.id
+          return { id: result.row.id, submission: result.submission }
         })
       ),
     read: (address) => client.standalone(Effect.map(Records.lookup(q, address), (entry) => entry.row)),
+    exists: (address) =>
+      client.standalone(
+        Effect.map(
+          Records.byId(q, address.id),
+          (entry) => entry !== undefined && Model.identity(entry.row) === Model.identity(address)
+        )
+      ),
     events: (address, after) =>
       client.standalone(Effect.andThen(Records.lookup(q, address), q.events(address.id, after, 100))),
     list: Effect.fnUntraced(function* (filter, after) {

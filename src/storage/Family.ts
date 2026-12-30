@@ -318,7 +318,9 @@ export const retry = Effect.fnUntraced(function* (
     )
   )
 
-  const successor = yield* Records.insert(storage, Records.copy(entry, now), now, { previousId: row.id })
+  const { row: successor } = yield* Records.insert(storage, Records.copy(entry, now), now, {
+    previousId: row.id
+  })
 
   return yield* Option.match(Option.fromNullishOr(family).pipe(Option.filter(() => selective)), {
     onNone: () => Effect.succeed(successor),
@@ -332,7 +334,7 @@ export const retry = Effect.fnUntraced(function* (
           Effect.fnUntraced(function* (previous, position) {
             yield* validate(previous.row.position === position && Model.terminal(previous.row.state))
 
-            const child = yield* Records.insert(storage, Records.copy(previous, now), now, {
+            const { row: child } = yield* Records.insert(storage, Records.copy(previous, now), now, {
               previousId: previous.row.id,
               parent: { id: successor.id, position }
             })

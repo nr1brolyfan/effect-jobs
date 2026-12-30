@@ -12,7 +12,7 @@ import {
 } from "./Errors.js"
 import * as Model from "./Model.js"
 import { SelectiveRetry } from "./Operation.js"
-import { Rollback } from "./Store.js"
+import { Rollback, type SubmissionResult } from "./Store.js"
 import * as Telemetry from "./Telemetry.js"
 import * as Time from "./Time.js"
 
@@ -20,6 +20,7 @@ export type ReadError = AccessError | Invalid
 
 export interface Run<Success, Error, R = never> {
   readonly id: string
+  readonly exists: Effect.Effect<boolean, Exclude<ReadError, NotFound>, Client>
   readonly status: Effect.Effect<Model.Status, ReadError, Client>
   readonly progress: Effect.Effect<Model.Status["progress"], ReadError, Client>
   readonly await: Effect.Effect<Success, Error | ReadError | RunFailed, Client | R>
@@ -40,6 +41,9 @@ export type Of<J extends Codec.Contract> = Run<
   J["error"]["Type"],
   J["success"]["DecodingServices"] | J["error"]["DecodingServices"]
 >
+
+/** The write outcome belongs only to the call that submitted this run. */
+export type Submitted<J extends Codec.Contract> = Of<J> & SubmissionResult
 
 export const decode = Effect.fnUntraced(function* <J extends Codec.Contract>(
   job: J,
@@ -146,6 +150,7 @@ export const make = <J extends Codec.Contract>(job: J, id: string): Of<J> => {
 
   return {
     id,
+    exists: Effect.flatMap(access(job), (client) => client.storage.exists(address)),
     status,
     progress: Effect.map(status, (value) => value.progress),
     await: Effect.gen(function* () {
@@ -199,7 +204,7 @@ export const submit = Effect.fnUntraced(
     input: J["input"]["Type"],
     options: Codec.SubmitOptions = {},
     signal: Option.Option<string> = Option.none()
-  ): Effect.fn.Return<Of<J>, SubmitError, Client | J["input"]["EncodingServices"]> {
+  ): Effect.fn.Return<Submitted<J>, SubmitError, Client | J["input"]["EncodingServices"]> {
     const client = yield* Client
 
     const prepare = (now: number) =>
@@ -208,17 +213,18 @@ export const submit = Effect.fnUntraced(
         onFalse: () => Effect.fail(new Invalid({ field: "catalog" }))
       })
 
-    const id = yield* client.storage.submit(client.mode, prepare)
+    const { id, submission } = yield* client.storage.submit(client.mode, prepare)
 
     yield* Effect.annotateCurrentSpan({
       "job.id": id,
       "job.name": job.name,
       "job.version": job.version,
       "job.mode": client.mode,
+      "job.submission": submission,
       "job.workflow": Option.isSome(signal)
     })
 
-    return make(job, id)
+    return { ...make(job, id), submission }
   },
   Telemetry.observe("Jobs.submit"),
   Effect.onError(() => Effect.flatten(Rollback))

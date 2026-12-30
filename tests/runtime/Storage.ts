@@ -328,6 +328,8 @@ export const suite = <Failure>(check: Test<Failure>) => {
         )
 
         expect(new Set(A.map(handles, (run) => run.id)).size).toBe(1)
+        expect(A.filter(handles, (run) => run.submission === "Inserted")).toHaveLength(1)
+        expect(A.filter(handles, (run) => run.submission === "Existing")).toHaveLength(9)
 
         expect((yield* Effect.flip(Jobs.transaction(Work.submit(2, { key: "account" }))))._tag).toBe(
           "Conflict"
@@ -347,6 +349,7 @@ export const suite = <Failure>(check: Test<Failure>) => {
         expect((yield* drain).started).toBe(1)
         assert.isDefined(handles[0])
         expect(yield* handles[0].await).toBe("sent:1")
+        expect(yield* Work.run(handles[0].id).exists).toBe(true)
       })
     )
   )
