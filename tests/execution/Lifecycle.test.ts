@@ -1,6 +1,7 @@
 import { assert, expect, it } from "@effect/vitest"
 import * as Array from "effect/Array"
 import * as Boolean from "effect/Boolean"
+import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Match from "effect/Match"
@@ -152,6 +153,8 @@ const outcome = (before: Model, step: Exclude<Step, "Expire">, plan: Scenario) =
   )
 }
 
+class Abort extends Data.TaggedError("Abort")<{ readonly id: string }> {}
+
 const checkpoint = Effect.fnUntraced(function* (model: Model, leaseUntil: number | null = null) {
   const { id, state, cursor, attempt, progress, failure, availableAt, at } = model.last
   const run = Work.run(id)
@@ -164,11 +167,11 @@ const checkpoint = Effect.fnUntraced(function* (model: Model, leaseUntil: number
       expect(staged.submission).toBe("Inserted")
       yield* admin.cancel(id, { key: "rollback", actor: "ops", reason: "test", revision: cursor })
 
-      return yield* Effect.fail({ _tag: "Abort" as const, id: staged.id })
+      return yield* new Abort({ id: staged.id })
     })
   ).pipe(Effect.flip)
 
-  assert.ok(aborted._tag === "Abort")
+  assert.ok(aborted instanceof Abort)
   expect(yield* Work.run(aborted.id).exists).toBe(false)
   expect(yield* admin.receipt("rollback")).toBeUndefined()
   const duplicate = yield* Work.submit("first", { key, priority: 10, delay: 500 })

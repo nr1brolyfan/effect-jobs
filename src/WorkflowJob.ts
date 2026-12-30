@@ -74,9 +74,8 @@ const register = <J extends Job.Contract>(
     )
 
     return yield* transaction(body).pipe(
-      Effect.catchTag(
-        "StorageError",
-        Effect.fnUntraced(function* (error) {
+      Effect.catchTags({
+        StorageError: Effect.fnUntraced(function* (error) {
           const candidate = Option.filter(yield* Ref.get(provisional), () => error.outcome === "Unknown")
 
           return yield* Option.match(candidate, {
@@ -94,7 +93,7 @@ const register = <J extends Job.Contract>(
             })
           })
         })
-      )
+      })
     )
   })
 

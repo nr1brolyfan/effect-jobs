@@ -10,6 +10,7 @@ import * as Match from "effect/Match"
 import * as Metric from "effect/Metric"
 import * as MutableRef from "effect/MutableRef"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Scheduler from "effect/Scheduler"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
@@ -96,7 +97,10 @@ const wait = Effect.fnUntraced(function* (id: string, state: "Complete" | "Suspe
     Effect.repeat({
       until: (current) =>
         Match.value(
-          Option.isSome(current) && (current.value._tag === state || current.value._tag === "Complete")
+          Option.exists(
+            current,
+            (value) => Predicate.isTagged(value, state) || Predicate.isTagged(value, "Complete")
+          )
         ).pipe(
           Match.when(true, () => Effect.succeed(true)),
           Match.orElse(() => Effect.as(Effect.yieldNow, false))
@@ -105,7 +109,7 @@ const wait = Effect.fnUntraced(function* (id: string, state: "Complete" | "Suspe
   )
 
   return yield* Option.match(
-    Option.filter(result, (value) => value._tag === state),
+    Option.filter(result, (value) => Predicate.isTagged(value, state)),
     {
       onSome: (value) => Effect.succeed(value),
       onNone: () => Effect.die(new Error("Workflow completed before the expected suspension"))
@@ -444,7 +448,7 @@ it.effect("propagates workflow interruption without cancelling a suspended step 
     expect((yield* rows)[0]?._tag).toBe("Queued")
     yield* Process.interrupt(execution)
     const result = yield* wait(execution, "Complete")
-    expect(result._tag === "Complete" && Exit.isFailure(result.exit)).toBe(true)
+    expect(Predicate.isTagged(result, "Complete") && Exit.isFailure(result.exit)).toBe(true)
     expect((yield* rows)[0]?._tag).toBe("Cancelled")
     expect((yield* Jobs.drain()).started).toBe(0)
     expect(yield* pending).toEqual([])

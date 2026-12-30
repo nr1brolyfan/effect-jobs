@@ -12,6 +12,7 @@ import * as Metric from "effect/Metric"
 import * as MutableRef from "effect/MutableRef"
 import * as Num from "effect/Number"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
@@ -928,7 +929,7 @@ export const suite = <Failure>(check: Test<Failure>) => {
           const rows = yield* Stream.runCollect(admin.runs({ queue: "mail" }))
           expect(rows).toHaveLength(2)
           expect(rows[1]?.id).toBe(second.id)
-          expect(A.filter(rows, (row) => row._tag === "Succeeded")).toHaveLength(1)
+          expect(A.filter(rows, Predicate.isTagged("Succeeded"))).toHaveLength(1)
           const blocked = Option.getOrUndefined(A.findFirst(rows, (row) => row.attempt === 0))
           assert.isDefined(blocked)
           expect(blocked.availableAt).toBeGreaterThan(blocked.createdAt)

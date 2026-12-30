@@ -5,6 +5,7 @@ import * as Context from "effect/Context"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
+import * as Filter from "effect/Filter"
 import * as Layer from "effect/Layer"
 import * as Match from "effect/Match"
 import * as Metric from "effect/Metric"
@@ -128,8 +129,7 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
   const storage = yield* Store
   const options = yield* configure(config)
   const context = services(yield* Effect.context<R>()).pipe(Context.omit(Tracer.ParentSpan))
-  const bindings = Array.filter(entries, (entry) => entry._tag !== "Trigger")
-  const triggers = Array.filter(entries, (entry) => entry._tag === "Trigger")
+  const [triggers, bindings] = Array.partition(entries, Filter.tagged<Component<R>>()("Trigger"))
   yield* Catalog.check(bindings)
   const handlers = Catalog.flatten(bindings)
   const jobs = Array.map(handlers, (handler) => handler.job)

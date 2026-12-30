@@ -1,3 +1,4 @@
+import * as Data from "effect/Data"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -65,12 +66,7 @@ export const make = <J extends Codec.Contract>(
     return definition
   })
 
-  return {
-    _tag: "Trigger",
-    id,
-    job,
-    prepare
-  }
+  return Data.taggedEnum<Trigger<J["input"]["EncodingServices"]>>().Trigger({ id, job, prepare })
 }
 
 export const get = (id: string) => {

@@ -128,7 +128,7 @@ it.effect("keeps callback logs and annotations off jobs spans while preserving a
 
     const parents = Array.map(children, (child) => {
       const { parent } = child
-      assert.ok(parent._tag === "Some")
+      assert.ok(Option.isSome(parent))
 
       const owner = Option.getOrUndefined(
         Array.findFirst(spans, (span) => span.spanId === parent.value.spanId)

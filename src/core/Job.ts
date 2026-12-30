@@ -287,6 +287,8 @@ const handler = <J extends Codec.Contract, R, CR>(
   implementation: Implementation<J, R, CR>,
   options: Policy.Options<Input<J>, Error<J>>
 ): Handler<J, Exclude<R, Current> | CR | Requirements<J>> => {
+  type Environment = Exclude<R, Current> | CR | Requirements<J>
+
   const compile = Effect.gen(function* () {
     yield* Codec.validate(job)
     const retry = options.retry
@@ -296,28 +298,26 @@ const handler = <J extends Codec.Contract, R, CR>(
       queue: options.queue ?? job.queue
     })
 
-    const prepare: Compiled<Exclude<R, Current> | CR | Requirements<J>>["prepare"] = Effect.fnUntraced(
-      function* (artifact, saved) {
-        const input = yield* Codec.read<J["input"]>(job.input, artifact)
+    const prepare: Compiled<Environment>["prepare"] = Effect.fnUntraced(function* (artifact, saved) {
+      const input = yield* Codec.read<J["input"]>(job.input, artifact)
 
-        const execution = yield* Option.match(Option.fromNullishOr(saved), {
-          onSome: Effect.succeed,
-          onNone: () => policy.forInput(input)
-        })
+      const execution = yield* Option.match(Option.fromNullishOr(saved), {
+        onSome: Effect.succeed,
+        onNone: () => policy.forInput(input)
+      })
 
-        const invoke = (claim: Model.Claim) =>
-          execute(job, implementation, input, claim, retry).pipe(
-            Effect.catchTags({
-              Invalid: () => Effect.succeed(invalidData())
-            })
-          )
+      const invoke = (claim: Model.Claim) =>
+        execute(job, implementation, input, claim, retry).pipe(
+          Effect.catchTags({
+            Invalid: () => Effect.succeed(invalidData())
+          })
+        )
 
-        return {
-          execution,
-          invoke
-        }
+      return {
+        execution,
+        invoke
       }
-    )
+    })
 
     return {
       job,
@@ -327,11 +327,7 @@ const handler = <J extends Codec.Contract, R, CR>(
     }
   })
 
-  return {
-    _tag: "Handler",
-    job,
-    compile
-  }
+  return Data.taggedEnum<Handler<J, Environment>>().Handler({ job, compile })
 }
 
 type Arguments<I> = [I] extends [void]

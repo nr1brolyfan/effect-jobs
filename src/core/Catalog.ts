@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Filter from "effect/Filter"
 import * as Match from "effect/Match"
@@ -101,6 +102,7 @@ const group = <J extends Contract>(
   nested: Effect.Effect<void, Invalid>
 ): Group<J> => {
   const verify = Effect.andThen(nested, validate(name, jobs))
+  const { Group, Installation } = Data.taggedEnum<Group<J> | Installation<J, unknown>>()
 
   function handlers<const B extends ReadonlyArray<Binding<J, unknown>>>(
     ...bindings: B & NonOverlapping<B> & ([Exclude<J, JobsOf<B[number]>>] extends [never] ? unknown : never)
@@ -123,22 +125,18 @@ const group = <J extends Contract>(
       )
     })
 
-    return Object.freeze({
-      _tag: "Installation" as const,
-      jobs,
-      handlers,
-      validate
-    })
+    return Object.freeze(Installation({ jobs, handlers, validate }))
   }
 
-  return Object.freeze({
-    _tag: "Group" as const,
-    name,
-    jobs: Object.freeze(jobs),
-    validate: verify,
-    handlers,
-    ...Pipeable.Prototype
-  })
+  return Object.freeze(
+    Group({
+      name,
+      jobs: Object.freeze(jobs),
+      validate: verify,
+      handlers,
+      ...Pipeable.Prototype
+    })
+  )
 }
 
 export const make = (name: string): Group<never> => group<never>(name, [], Effect.void)

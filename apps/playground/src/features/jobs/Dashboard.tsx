@@ -4,6 +4,7 @@ import * as Array from "effect/Array"
 import * as Boolean from "effect/Boolean"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as String from "effect/String"
 import { Activity, RefreshCw } from "lucide-react"
@@ -39,7 +40,7 @@ export function Dashboard(props: { demo: boolean }) {
     Array.filter(
       runs,
       (row) =>
-        (!state || row._tag === state) &&
+        (!state || Predicate.isTagged(row, state)) &&
         String.includes(String.toLowerCase(`${row.name} ${row.id} ${row.queue}`), query)
     )
   )
@@ -63,8 +64,12 @@ export function Dashboard(props: { demo: boolean }) {
   const counts = [
     ["Total runs", runs.length],
     ["In flight", Array.filter(runs, (row) => !Run.terminal(row._tag)).length],
-    ["Succeeded", Array.filter(runs, (row) => row._tag === "Succeeded").length],
-    ["Failed", Array.filter(runs, (row) => row._tag === "Failed" || row._tag === "Defected").length]
+    ["Succeeded", Array.filter(runs, Predicate.isTagged("Succeeded")).length],
+    [
+      "Failed",
+      Array.filter(runs, (row) => Predicate.isTagged(row, "Failed") || Predicate.isTagged(row, "Defected"))
+        .length
+    ]
   ]
 
   return (

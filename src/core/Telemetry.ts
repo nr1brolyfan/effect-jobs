@@ -9,6 +9,7 @@ import * as Iterable from "effect/Iterable"
 import * as Match from "effect/Match"
 import * as Metric from "effect/Metric"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as References from "effect/References"
 import * as Scope from "effect/Scope"
 import * as Tracer from "effect/Tracer"
@@ -213,9 +214,9 @@ export const invoke = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     // A result reader can also invoke a codec directly under an application span.
     return Iterable.findFirst(
       ancestors,
-      (span) => span._tag !== "Span" || !Context.get(span.annotations, Tracer.DisablePropagation)
+      (span) => !Predicate.isTagged(span, "Span") || !Context.get(span.annotations, Tracer.DisablePropagation)
     ).pipe(
-      Option.filter((span) => span._tag === "Span" && Context.get(span.annotations, Owned)),
+      Option.filter((span) => Predicate.isTagged(span, "Span") && Context.get(span.annotations, Owned)),
       Option.match({
         onNone: () => effect,
         onSome: (span) => Effect.withParentSpan(effect, Tracer.externalSpan(span))

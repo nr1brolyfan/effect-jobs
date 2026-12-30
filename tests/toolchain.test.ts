@@ -405,6 +405,111 @@ it("accepts named implementations, combinator callbacks, builders and justified 
   expect(result.status, result.output).toBe(0)
 }, 30_000)
 
+it("rejects manual tag checks, literal variants and inline tagged unions", () => {
+  const result = probe(
+    `import * as Effect from "effect/Effect"
+     import * as Match from "effect/Match"
+     export type State = { readonly _tag: "Ready" } | { "_tag": "Done"; value: number }
+     declare const state: State
+     declare const maybe: State | undefined
+     export const ready = state._tag === "Ready"
+     export const reversed = "Done" !== maybe?.["_tag"]
+     export const loose = (state["_tag"] as string) == "Ready"
+     export const dynamic = maybe?._tag != state._tag
+     export const make = (value: number) => ({ _tag: "Done" as const, value })
+     export const refused = Effect.fail({ ["_tag"]: "Rejected" })
+     export const nested = { body: { "_tag": \`Ready\` } }
+     export const mapped = Match.value(state).pipe(
+       Match.when({ _tag: "Ready" }, () => ({ _tag: "Done", value: 1 }))
+     )
+     const reused = { _tag: "Ready" }
+     export const output = reused`,
+    "oxlint"
+  )
+
+  expect(result.status).not.toBe(0)
+
+  expect(
+    Arr.fromIterable(Str.matchAll(result.output, /effect-jobs\(no-manual-tag-comparison\)/g)),
+    result.output
+  ).toHaveLength(4)
+
+  expect(
+    Arr.fromIterable(Str.matchAll(result.output, /effect-jobs\(no-manual-tag-construction\)/g)),
+    result.output
+  ).toHaveLength(5)
+
+  expect(
+    Arr.fromIterable(Str.matchAll(result.output, /effect-jobs\(no-manual-tagged-union\)/g)),
+    result.output
+  ).toHaveLength(1)
+}, 30_000)
+
+it("requires catchTags for Effect APIs with a plural form, including renamed imports", () => {
+  const result = probe(
+    `import * as E from "effect/Effect"
+     import * as Fx from "effect"
+     import { Stream as S } from "effect"
+     import { catchTag as recover } from "effect/Effect"
+     import * as Http from "effect/http/HttpClient"
+     export const a = E.catchTag
+     export const b = Fx.Effect["catchTag"]
+     export const { catchTag: c } = S
+     export const d = recover
+     export const e = Http.catchTag
+     declare const read: E.Effect<void, { readonly _tag: "Missing" }>
+     export const f = read.pipe(E.catchTag("Missing", () => E.void))`,
+    "oxlint"
+  )
+
+  expect(result.status).not.toBe(0)
+
+  expect(
+    Arr.fromIterable(Str.matchAll(result.output, /effect-jobs\(no-catch-tag\)/g)),
+    result.output
+  ).toHaveLength(6)
+}, 30_000)
+
+it("allows Effect constructors, matching, assertion patterns, projections and unrelated APIs", () => {
+  const result = probe(
+    `import * as Data from "effect/Data"
+     import * as Effect from "effect/Effect"
+     import * as Layer from "effect/Layer"
+     import * as M from "effect/Match"
+     import * as Schema from "effect/Schema"
+     import { expect } from "vitest"
+     class Missing extends Data.TaggedError("Missing")<{}> {}
+     export class Invalid extends Schema.TaggedError<Invalid>()("Invalid", { id: Schema.String }) {}
+     export const shape = Schema.Struct({ _tag: Schema.tag("Success"), value: Schema.Number })
+     export type Token = { readonly _tag: "Token" } | undefined
+     type State = Data.TaggedEnum<{ Ready: {}; Done: { value: number } }>
+     const State = Data.taggedEnum<State>()
+     export const ready = State.Ready()
+     export const check = State.$is("Ready")
+     export const inspect = (state: State) => M.value(state).pipe(
+       M.tag("Ready", () => 0),
+       M.tag("Done", (done) => done.value),
+       M.exhaustive
+     )
+     export const nested = M.value({ state: ready }).pipe(
+       M.when({ state: { _tag: "Ready" } }, () => true),
+       M.orElse(() => false)
+     )
+     const expected = { _tag: "Ready" }
+     expect(ready).toMatchObject(expected)
+     expect([ready]).toEqual([{ _tag: "Ready" }])
+     export const label = ready._tag
+     export const projection = { _tag: ready._tag }
+     export const recovered = Effect.fail(new Missing()).pipe(Effect.catchTags({ Missing: () => Effect.void }))
+     export const layerHandler = Layer.catchTag
+     export const foreign = (Effect: { catchTag: string }) => Effect.catchTag
+     export const property = (input: { name: string }) => input.name === "_tag"`,
+    "oxlint"
+  )
+
+  expect(result.status, result.output).toBe(0)
+}, 30_000)
+
 it("requires a reason and a single rule on the next line", () => {
   const result = probe(
     `// oxlint-disable-next-line effect-jobs/no-if

@@ -14,6 +14,7 @@ import * as MutableRef from "effect/MutableRef"
 import * as Otlp from "effect/observability/Otlp"
 import * as OtlpExporter from "effect/observability/OtlpExporter"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Record from "effect/Record"
 import * as References from "effect/References"
 import * as Schema from "effect/Schema"
@@ -279,7 +280,7 @@ it.effect.each([
     const logs = MutableRef.get(capturedLogs)
     expect(spans).toHaveLength(1)
     const [span] = spans
-    assert.ok(span?.status._tag === "Ended")
+    assert.ok(span && Predicate.isTagged(span.status, "Ended"))
     expect(span.name).toBe("Jobs.execute")
     expect(span.status.exit).toEqual(Exit.void)
     expect(Record.fromEntries(span.attributes)).toEqual(fields)

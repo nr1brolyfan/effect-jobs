@@ -15,6 +15,7 @@ import * as Response from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import * as Match from "effect/Match"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as Tracer from "effect/Tracer"
@@ -110,7 +111,7 @@ const initialize = Effect.gen(function* () {
           Effect.succeed(
             Option.exists(
               parent,
-              (span) => span._tag === "Span" && span.name === "Jobs.Alchemy.durableObject"
+              (span) => Predicate.isTagged(span, "Span") && span.name === "Jobs.Alchemy.durableObject"
             )
           )
         )
@@ -169,7 +170,7 @@ const initialize = Effect.gen(function* () {
           ...row,
           events: Array.map(events, (event) => event.action),
           result: Option.getOrNull(
-            yield* run.await.pipe(Effect.when(Effect.succeed(row._tag === "Succeeded")))
+            yield* run.await.pipe(Effect.when(Effect.succeed(Predicate.isTagged(row, "Succeeded"))))
           )
         }
       })

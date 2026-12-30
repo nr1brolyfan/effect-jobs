@@ -13,6 +13,7 @@ import * as Response from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import * as Match from "effect/Match"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 
 const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
@@ -80,7 +81,7 @@ const initialize = Effect.gen(function* () {
             state: status._tag,
             attempt: status.attempt,
             result: Option.getOrNull(
-              yield* run.await.pipe(Effect.when(Effect.succeed(status._tag === "Succeeded")))
+              yield* run.await.pipe(Effect.when(Effect.succeed(Predicate.isTagged(status, "Succeeded"))))
             ),
             records
           }
