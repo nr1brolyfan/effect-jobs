@@ -792,7 +792,7 @@
   {
     "subpath": "effect-jobs/workflow",
     "filename": "src/WorkflowJob.ts",
-    "sha256": "192270d2753c1f5c4de5f4263cff1a3def519482f67dc25ab4a3831fe08202b5",
+    "sha256": "926c4afba79a7bb4b5ddea6ff2d8bb085014c2b5b960807a4cfb90c85ec3bf7a",
     "symbols": [
       {
         "name": "dispatch",
