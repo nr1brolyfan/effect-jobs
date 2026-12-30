@@ -13,6 +13,7 @@ import {
   lte,
   not,
   notExists,
+  or,
   sql,
   type SQL
 } from "drizzle-orm"
@@ -90,11 +91,16 @@ const queries = (db: Database, space: string): Queries.Service => {
         .from(other)
         .where(Where.blocksChild(other, runs, replacing(other)))
     ),
-    notExists(
-      db
-        .select({ id: other.id })
-        .from(other)
-        .where(Where.blocks(other, runs, jobs, independent))
+    // Keep this guard outside NOT EXISTS. Otherwise PostgreSQL can build the
+    // entire predecessor join before discarding it for a run without FIFO.
+    or(
+      isNull(runs.fifoKey),
+      notExists(
+        db
+          .select({ id: other.id })
+          .from(other)
+          .where(Where.blocks(other, runs, jobs, independent))
+      )
     ),
     notExists(
       db

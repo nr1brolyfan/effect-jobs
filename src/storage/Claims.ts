@@ -143,9 +143,18 @@ const claimReady = Effect.fnUntraced(function* (
   const q = storage.queries
   const { row } = entry
   const meters = yield* Limits.lock(q, row)
-  // An earlier insertion may become visible or finish routing while a meter
-  // is locked. Read both routed and unrouted predecessors in one snapshot.
-  const eligible = yield* q.canClaim(row.id, request.ticket.jobs)
+
+  // Use the locked row, not the original ticket. For independent runs only
+  // the queue can block admission after the meter locks have been acquired.
+  const eligible = yield* Boolean.match(
+    row.fifoKey === null && row.parentId === null && row.triggerId === null,
+    {
+      onTrue: () => Effect.map(q.isPaused(row.queue), Boolean.not),
+      // Earlier insertions can become visible or finish routing while we wait.
+      // Read both routed and unrouted predecessors in one snapshot.
+      onFalse: () => q.canClaim(row.id, request.ticket.jobs)
+    }
+  )
 
   return yield* Boolean.match(eligible, {
     onFalse: () => Effect.undefined,

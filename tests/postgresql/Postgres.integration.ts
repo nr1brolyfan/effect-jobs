@@ -10,8 +10,9 @@ import * as Layer from "effect/Layer"
 import * as MutableRef from "effect/MutableRef"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
+import * as Str from "effect/String"
 import { events, runs } from "../../src/drizzle/PostgresTables.ts"
-import { Job, Jobs } from "../../src/index.ts"
+import { Job, Jobs, Policy } from "../../src/index.ts"
 import * as Postgres from "../../src/Postgres.ts"
 import type * as Database from "../runtime/Database.ts"
 import * as Fixture from "./Fixture.ts"
@@ -136,6 +137,55 @@ it.live("preserves queued rows across the application migration and installs the
       expect(yield* first.await).toBe(1)
     }).pipe(Effect.provide(layer))
   }).pipe(Effect.provide(Pg.DrizzlePostgresClient.layer({ url: current().url, maxConnections: 1 })))
+)
+
+it.live("guards FIFO scans and rechecks queue pauses for independent runs after selection", () =>
+  Effect.gen(function* () {
+    // Assert query shape rather than machine-dependent execution times. An
+    // inner null check still lets PostgreSQL materialize every predecessor.
+    const reads = MutableRef.make<ReadonlyArray<string>>([])
+
+    const db = yield* Pg.make().pipe(
+      Effect.provideService(Pg.EffectLogger, {
+        logQuery: (query) =>
+          Effect.sync(() => MutableRef.update(reads, Array.append(query))).pipe(
+            Effect.when(Effect.succeed(Str.startsWith(query, "select"))),
+            Effect.asVoid
+          )
+      })
+    )
+
+    const store = yield* Postgres.make(db, { namespace: "non-fifo" })
+
+    const layer = Layer.merge(Jobs.client(Send), Jobs.Admin.layer).pipe(
+      Layer.provide(Layer.succeed(Jobs.Store, store))
+    )
+
+    yield* Effect.gen(function* () {
+      const admin = yield* Jobs.Admin
+      const run = yield* Jobs.transaction(Send.submit(1))
+      const [pending] = yield* store.pendingRoutes([Send], 1)
+      assert.isDefined(pending)
+      const policy = yield* Policy.resolve("Send@1", {})
+      yield* store.route(pending, yield* policy.forInput(1))
+      MutableRef.set(reads, [])
+      const [ticket] = yield* store.candidates([Send], 1)
+      assert.isDefined(ticket)
+      yield* store.nextWakeUp([Send])
+      const scans = Array.filter(MutableRef.get(reads), Str.includes("cancelAfter"))
+      expect(scans).toHaveLength(2)
+
+      Array.forEach(scans, (query) => {
+        expect(query).toMatch(/"ej_runs"\."fifo_key" is null\)* or \(*not exists/i)
+      })
+
+      yield* admin.pause("default", { key: "pause", actor: "operator", reason: "maintenance" })
+      MutableRef.set(reads, [])
+      expect(yield* store.claim({ ticket, worker: "paused", lease: 1000 })).toBeUndefined()
+      expect(Array.some(MutableRef.get(reads), Str.includes("cancelAfter"))).toBe(false)
+      expect(yield* run.status).toMatchObject({ _tag: "Queued", attempt: 0 })
+    }).pipe(Effect.provide(layer))
+  }).pipe(Effect.provide(Fixture.connect(current())))
 )
 
 it.live(

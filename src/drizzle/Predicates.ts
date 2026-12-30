@@ -120,7 +120,7 @@ export const search = (
   t: Runs,
   space: string,
   search: Queries.Search,
-  enabled: (jobs: Queries.Jobs) => ReadonlyArray<SQL>,
+  enabled: (jobs: Queries.Jobs) => ReadonlyArray<SQL | undefined>,
   unpinned: SQL
 ) =>
   and(
