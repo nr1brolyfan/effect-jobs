@@ -5,6 +5,7 @@ import * as Pg from "drizzle-orm/postgres/effect"
 import * as A from "effect/Array"
 import * as Boolean from "effect/Boolean"
 import * as Cause from "effect/Cause"
+import * as Clock from "effect/Clock"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -17,7 +18,8 @@ import * as Ref from "effect/Ref"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import { clock, events, operations, runs } from "../../src/drizzle/PostgresTables.ts"
+import * as TestClock from "effect/testing/TestClock"
+import { clock, events, meters, operations, runs } from "../../src/drizzle/PostgresTables.ts"
 import { Job, Jobs, Policy } from "../../src/index.ts"
 import * as Postgres from "../../src/Postgres.ts"
 import * as Fixture from "../postgresql/Fixture.ts"
@@ -184,6 +186,152 @@ it.live("joins Drizzle application writes and submissions on one connection and 
 )
 
 const connection = () => Pg.DrizzlePostgresClient.layer({ url: databaseUrl(), maxConnections: 1 })
+
+const skewedWorker = Effect.fnUntraced(function* (
+  namespace: string,
+  id: string,
+  now: number,
+  wake: Postgres.Options["wake"] = () => Effect.void
+) {
+  const db = yield* Effect.provide(Pg.makeWithDefaults(), yield* Layer.build(connection()))
+  const wall = yield* TestClock.make()
+  // Keep the heartbeat and handler timeout independent of wall-clock jumps.
+  const timers = yield* TestClock.make()
+  const invocationClock: Clock.Clock = { ...wall, sleep: (duration) => timers.sleep(duration) }
+  yield* wall.setTime(now)
+  const entered = yield* Deferred.make<Job.Current["Service"]>()
+  const finish = yield* Deferred.make<void>()
+
+  const work = Send.handle(
+    () =>
+      Effect.gen(function* () {
+        yield* Deferred.succeed(entered, yield* Job.Current)
+        yield* Deferred.await(finish)
+
+        return id
+      }),
+    { concurrency: 1, recoveryAttempts: 1 }
+  )
+
+  const heartbeat = 3_000
+  const worker = Jobs.worker(work, { id, lease: 10_000, heartbeat })
+
+  const services = yield* Layer.build(
+    Layer.merge(Jobs.client(Send), worker).pipe(Layer.provideMerge(Postgres.layer(db, { namespace, wake })))
+  )
+
+  const run = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+    body.pipe(Effect.provide(services), Effect.provideService(Clock.Clock, invocationClock))
+
+  const store = yield* run(Jobs.Store)
+
+  return {
+    wall,
+    run,
+    heartbeat: timers.adjust(heartbeat),
+    drain: run(Jobs.drain({ limit: 1 })),
+    recover: run(store.recover([Send], 1)),
+    read: (id: string) => run(store.read(id)),
+    entered: Deferred.await(entered),
+    finish: Effect.asVoid(Deferred.succeed(finish, undefined)),
+    permits: db.select({ used: meters.used }).from(meters).where(eq(meters.space, namespace))
+  }
+})
+
+it.live("keeps a late PostgreSQL renewal and settlement when a skewed peer loses recovery", () =>
+  Effect.gen(function* () {
+    const staged = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    const namespace = "skew-owner"
+
+    // Hold the renewal's row lock while the peer can still see the expired lease.
+    const owner = yield* skewedWorker(namespace, "owner", 5_000, (at) =>
+      Deferred.succeed(staged, undefined).pipe(
+        Effect.andThen(Deferred.await(release)),
+        Effect.when(Effect.succeed(at === 26_000)),
+        Effect.asVoid
+      )
+    )
+
+    const peer = yield* skewedWorker(namespace, "peer", 15_000)
+    const handle = yield* owner.run(Jobs.transaction(Send.submit(1)))
+    const first = yield* Effect.forkChild(owner.drain)
+    yield* owner.entered
+    yield* owner.wall.setTime(16_000)
+    yield* owner.heartbeat
+    yield* Deferred.await(staged)
+    expect(yield* peer.run(handle.status)).toMatchObject({ leaseUntil: 15_000, revision: 2 })
+    expect(yield* peer.recover).toBe(0)
+    yield* Deferred.succeed(release, undefined)
+    // The owner's single connection serializes this read behind the renewal commit.
+    expect(yield* owner.run(handle.status)).toMatchObject({ leaseUntil: 26_000, revision: 2 })
+    yield* peer.wall.setTime(25_999)
+    expect(yield* peer.recover).toBe(0)
+    yield* owner.wall.setTime(26_001)
+    yield* owner.finish
+    expect(yield* Fiber.join(first)).toMatchObject({ started: 1, settled: 1, recovered: 0 })
+    yield* peer.wall.setTime(30_000)
+    expect(yield* peer.recover).toBe(0)
+    expect(yield* peer.run(handle.await)).toBe("owner")
+    expect(yield* peer.permits).toEqual([{ used: 0 }])
+
+    expect(yield* peer.run(Stream.runCollect(handle.events))).toMatchObject([
+      { cursor: 1, action: "Submitted", at: 5_000 },
+      { cursor: 2, action: "Claimed", at: 5_000 },
+      { cursor: 3, action: "Settled", at: 26_001, state: "Succeeded" }
+    ])
+  }).pipe(Effect.timeout("10 seconds"))
+)
+
+it.live.each(["heartbeat", "settlement"] as const)(
+  "fences a stale PostgreSQL %s after a skewed peer recovers and clocks move backward",
+  (operation) =>
+    Effect.gen(function* () {
+      const namespace = `skew-${operation}`
+      const owner = yield* skewedWorker(namespace, "owner", 5_000)
+      const peer = yield* skewedWorker(namespace, "peer", 15_000)
+      const handle = yield* owner.run(Jobs.transaction(Send.submit(1)))
+      const first = yield* Effect.forkChild(owner.drain)
+      const stale = yield* owner.entered
+      yield* peer.wall.setTime(14_999)
+      expect(yield* peer.drain).toMatchObject({ observedAt: 14_999, recovered: 0, started: 0 })
+      yield* peer.wall.adjust(1)
+      const second = yield* Effect.forkChild(peer.drain)
+      expect(yield* peer.entered).toMatchObject({ id: handle.id, attempt: 2 })
+      yield* owner.wall.setTime(4_000)
+      const progress = stale.progress({ completed: 1, total: 1 })
+      expect((yield* owner.run(Effect.flip(progress)))._tag).toBe("LeaseLost")
+
+      yield* Boolean.match(operation === "heartbeat", {
+        onTrue: () => owner.heartbeat,
+        onFalse: () => owner.finish
+      })
+
+      expect(yield* Fiber.join(first)).toMatchObject({ started: 1, settled: 0 })
+      expect(yield* owner.permits).toEqual([{ used: 1 }])
+
+      expect(yield* owner.read(handle.id)).toMatchObject({
+        state: "Running",
+        revision: 4,
+        leaseUntil: 25_000,
+        details: { worker: "peer", generation: 2, attempt: 2, recoveries: 1, progress: null }
+      })
+
+      yield* peer.wall.setTime(6_000)
+      yield* peer.finish
+      expect(yield* Fiber.join(second)).toMatchObject({ started: 1, recovered: 1, settled: 1 })
+      expect(yield* owner.run(handle.await)).toBe("peer")
+      expect(yield* owner.permits).toEqual([{ used: 0 }])
+
+      expect(yield* owner.run(Stream.runCollect(handle.events))).toMatchObject([
+        { cursor: 1, action: "Submitted", at: 5_000, attempt: 0 },
+        { cursor: 2, action: "Claimed", at: 5_000, attempt: 1 },
+        { cursor: 3, action: "Recovered", at: 15_000, attempt: 1 },
+        { cursor: 4, action: "Claimed", at: 15_000, attempt: 2 },
+        { cursor: 5, action: "Settled", at: 6_000, attempt: 2, state: "Succeeded" }
+      ])
+    }).pipe(Effect.timeout("10 seconds"))
+)
 
 it.live(
   "proves session and XID identity, hides pending writes from an independent pool and rolls back with Drizzle",
