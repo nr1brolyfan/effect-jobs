@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest"
 import { Deferred, Effect, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { Workflow, WorkflowEngine } from "effect/workflow"
-import { Job, Jobs, Policy } from "../../src/index.js"
+import { Job, Jobs, Policy, Trigger } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
 import * as WorkflowJob from "../../src/WorkflowJob.js"
 
@@ -53,6 +53,45 @@ it.effect("does not leave a child blocked forever behind its waiting parent on a
       state: "Succeeded",
       wake: null
     })
+  }).pipe(Effect.provide(layer))
+)
+
+it.effect("joins each queued occurrence before starting the next one on the same FIFO key", () =>
+  Effect.gen(function* () {
+    const policy = Policy.make("shared", { concurrency: 1, ordering: "fifo" })
+    const order: string[] = []
+
+    const parent = Batch.handle(
+      () => {
+        order.push("parent")
+
+        return plan()
+      },
+      { policy }
+    )
+
+    const child = Part.handle(() => Effect.sync(() => order.push("child")), { policy })
+
+    yield* Trigger.upsert({
+      id: "batch",
+      job: Batch,
+      every: 10,
+      startsAt: 0,
+      limit: 3,
+      missed: "catch-up",
+      overlap: "queue"
+    })
+
+    yield* TestClock.adjust(20)
+    const worker = Jobs.worker(parent, child)
+
+    expect(yield* Jobs.drain().pipe(Effect.provide(worker))).toMatchObject({
+      triggered: 3,
+      started: 6,
+      nextWakeUp: null
+    })
+
+    expect(order).toEqual(["parent", "child", "parent", "child", "parent", "child"])
   }).pipe(Effect.provide(layer))
 )
 

@@ -24,7 +24,9 @@ const route = Effect.fnUntraced(function* (
   const { parent, entry } = locked
   const { row } = entry
 
-  if (row.routed || Model.terminal(row.state) || row.revision !== ticket.row.revision) {
+  // A pause or reschedule during decoding changes the revision, but never the
+  // input. Freeze a successful route on the locked row, preserving that change.
+  if (row.routed || Model.terminal(row.state) || (!policy && row.revision !== ticket.row.revision)) {
     return
   }
 
@@ -83,32 +85,24 @@ const route = Effect.fnUntraced(function* (
   }
 })
 
-const ordered = Effect.fnUntraced(function* (q: Queries.Service, entry: Queries.Entry) {
-  const { row, sequence } = entry
-  const previous = { unfinished: true, before: sequence, limit: 1 }
-
-  if (row.fifoKey !== null) {
-    if (
-      (yield* q.find({ ...previous, fifoKey: row.fifoKey })).length ||
-      (yield* q.find({ ...previous, job: row, unrouted: true })).length
-    ) {
-      return false
-    }
-  }
-
-  if (row.triggerId !== null && row.details.serialTrigger) {
-    return (yield* q.find({ ...previous, triggerId: row.triggerId })).length === 0
-  }
-
-  return true
-})
-
 const claim = Effect.fnUntraced(function* (
   storage: Records.Storage,
   request: Store.ClaimRequest
 ): Effect.fn.Return<Model.Claim | undefined, Store.OperationError> {
   const q = storage.queries
   const { ticket, worker, lease } = request
+
+  // Replacement locks the trigger before the affected families. Keep that
+  // order even for an old ticket from a different version of the schedule.
+  const triggerId =
+    ticket.row.parentId === null
+      ? ticket.row.triggerId
+      : (yield* Records.byId(q, ticket.row.parentId))?.row.triggerId
+
+  if (triggerId && (yield* q.trigger(triggerId))?.cancelAfter) {
+    return undefined
+  }
+
   const locked = yield* Family.lock(q, ticket.row.id, "skip")
 
   if (!locked || (locked.parent && locked.parent.state !== "WaitingForChildren")) {
@@ -119,17 +113,18 @@ const claim = Effect.fnUntraced(function* (
   const { row } = entry
   const execution = row.details.execution
 
-  if (
-    !execution ||
-    row.revision !== ticket.row.revision ||
-    !Model.ready(row.state) ||
-    (yield* q.isPaused(row.queue)) ||
-    !(yield* ordered(q, entry))
-  ) {
+  if (!execution || row.revision !== ticket.row.revision || !Model.ready(row.state)) {
     return undefined
   }
 
   const meters = yield* Limits.lock(q, row)
+
+  // An earlier insertion may become visible or finish routing while a meter
+  // is locked. Read both routed and unrouted predecessors in one snapshot.
+  if (!(yield* q.canClaim(row.id, ticket.jobs))) {
+    return undefined
+  }
+
   const now = yield* q.now
 
   if (row.availableAt > now || (row.deadline !== null && row.deadline <= now) || now >= maximum) {
@@ -186,12 +181,21 @@ export const make = (
 ): Pick<Store.Service, "pendingRoutes" | "route" | "claim" | "candidates" | "nextWakeUp"> => {
   const { client, queries: q } = storage
 
+  // Preserve the installation's routing scope for the locked recheck. Keep
+  // only portable identities, since declarations can carry codec services.
+  const tickets = (jobs: Queries.Jobs, search: Queries.Search) => {
+    const scope = jobs.map(({ name, version }) => ({ name, version }))
+
+    return Effect.map(q.find({ ...search, jobs }), (rows) => rows.map((row) => ({ ...row, jobs: scope })))
+  }
+
   return {
-    pendingRoutes: (jobs, limit) => client.standalone(q.find({ jobs, unrouted: true, limit })),
+    pendingRoutes: (jobs, limit, after = 0) =>
+      client.standalone(tickets(jobs, { unrouted: true, limit, after })),
     route: (ticket, execution) => client.standalone(route(storage, ticket, execution)),
     candidates: (jobs, limit, cursor) =>
       client.standalone(
-        Effect.flatMap(q.now, (due) => q.find({ jobs, limit, due, ...(cursor ? { cursor } : {}) }))
+        Effect.flatMap(q.now, (due) => tickets(jobs, { limit, due, ...(cursor ? { cursor } : {}) }))
       ),
     claim: (request) => client.standalone(claim(storage, request)),
     nextWakeUp: (jobs, schedule) =>

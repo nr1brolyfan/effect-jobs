@@ -273,6 +273,7 @@ export const suite = <Failure>(check: Test<Failure>) => {
           Effect.gen(function* () {
             yield* Effect.all([Work.submit(1), Work.submit(3)], { concurrency: 2 })
             yield* Effect.ignore(Jobs.transaction(Effect.andThen(Work.submit(2), Effect.fail("optional"))))
+
             return yield* Effect.context<Jobs.Client>()
           })
         )
@@ -405,6 +406,173 @@ export const suite = <Failure>(check: Test<Failure>) => {
           { cursor: 4, action: "Claimed", attempt: 2 },
           { cursor: 5, action: "Settled", attempt: 2 }
         ])
+      })
+    )
+  )
+
+  it.live("keeps FIFO across routing races, paused contracts and deliberate worker subsets", () =>
+    check(
+      "routing",
+      Effect.gen(function* () {
+        const store = yield* Jobs.Store
+
+        const policy = Policy.make<number | ReadonlyArray<number>>("shared", {
+          concurrency: { limit: 1, key: (value) => String(typeof value === "number" ? value : value[0]) },
+          ordering: "fifo"
+        })
+
+        const head = yield* Jobs.transaction(Batch.submit([1]))
+        const follower = yield* Jobs.transaction(Work.submit(1, { priority: 10 }))
+        const independent = yield* Jobs.transaction(Work.submit(2))
+        const [first, second, third] = yield* store.pendingRoutes(All.jobs, 3)
+        assert.isDefined(first)
+        assert.isDefined(second)
+        assert.isDefined(third)
+        const work = yield* Policy.resolve("Send@1", { policy })
+        const batch = yield* Policy.resolve("Batch@1", { policy })
+        yield* head.pause
+        yield* store.route(second, yield* work.forInput(1))
+        yield* store.route(third, yield* work.forInput(2))
+        expect(yield* store.candidates(All.jobs, 1)).toEqual([])
+        expect(yield* store.claim({ ticket: second, worker: "early", lease: 5000 })).toBeUndefined()
+        // A worker without Batch cannot infer its policy before routing.
+        const [stale] = yield* store.candidates([Work], 1)
+        assert.isDefined(stale)
+        expect(stale.row.id).toBe(follower.id)
+        yield* store.route(first, yield* batch.forInput([1]))
+        expect(yield* head.status).toMatchObject({ _tag: "Paused" })
+        expect(yield* store.claim({ ticket: stale, worker: "late", lease: 5000 })).toBeUndefined()
+        // Once routed, the shared key applies even to the smaller installation.
+        expect((yield* store.candidates(All.jobs, 1))[0]?.row.id).toBe(independent.id)
+        expect(yield* drain).toMatchObject({ started: 1, nextWakeUp: null })
+        expect((yield* independent.status)._tag).toBe("Succeeded")
+        expect((yield* follower.status)._tag).toBe("Queued")
+        expect((yield* store.nextWakeUp(All.jobs)).nextWakeUp).toBeNull()
+        yield* head.cancel
+        expect((yield* drain).started).toBe(1)
+        yield* Jobs.transaction(Batch.submit([3]))
+        const subset = yield* Jobs.transaction(Work.submit(3))
+        const handler = Work.handle((id) => Effect.succeed(String(id)), { policy })
+        expect((yield* Jobs.drain().pipe(Effect.provide(Jobs.worker(handler)))).started).toBe(1)
+        expect((yield* subset.status)._tag).toBe("Succeeded")
+      })
+    )
+  )
+
+  it.live("wakes the FIFO members needed to join a serial occurrence ahead of its successor", () =>
+    check(
+      "serial-family",
+      Effect.gen(function* () {
+        const store = yield* Jobs.Store
+        const policy = Policy.make("shared", { concurrency: 1, ordering: "fifo" })
+        const parent = Batch.handle((inputs) => Effect.succeed(Job.children(Work, { inputs })), { policy })
+        const child = Work.handle((id) => Effect.succeed(String(id)), { policy })
+
+        yield* Trigger.upsert({
+          id: "serial-family",
+          job: Batch,
+          input: [1],
+          every: 100,
+          startsAt: 0,
+          missed: "catch-up",
+          overlap: "queue",
+          limit: 2
+        })
+
+        expect(yield* store.tick([Batch], 2)).toBe(2)
+        const middle = yield* Jobs.transaction(Work.submit(2))
+        const once = Jobs.drain({ limit: 1 }).pipe(Effect.provide(Jobs.worker(parent, child)))
+        expect((yield* once).started).toBe(1)
+        const report = yield* once
+        expect(report.started).toBe(1)
+        const [part] = yield* store.candidates([Work], 1)
+        assert.isDefined(part)
+        expect(report.nextWakeUp).toBe(part.row.availableAt)
+        expect((yield* middle.status)._tag).toBe("Succeeded")
+        expect(yield* store.candidates([Batch], 1)).toEqual([])
+        expect((yield* store.nextWakeUp([Batch])).nextWakeUp).toBeNull()
+        expect((yield* once).started).toBe(1)
+        expect(yield* store.candidates([Batch], 1)).toHaveLength(1)
+
+        expect(yield* Jobs.drain().pipe(Effect.provide(Jobs.worker(parent, child)))).toMatchObject({
+          started: 2,
+          nextWakeUp: null
+        })
+      })
+    )
+  )
+
+  it.live("fences stale occurrence and child tickets between replacement pages", () =>
+    check(
+      "replacement",
+      Effect.gen(function* () {
+        const store = yield* Jobs.Store
+
+        const base = {
+          id: "replace",
+          job: Batch,
+          input: [1],
+          every: 100,
+          startsAt: 0,
+          missed: "catch-up"
+        } as const
+
+        yield* Trigger.upsert({ ...base, overlap: "allow", limit: 5 })
+        expect(yield* store.tick([Batch], 5)).toBe(5)
+        const parents = yield* store.pendingRoutes([Batch], 5)
+        const plan = Batch.handle((inputs) => Effect.succeed(Job.children(Work, { inputs })))
+
+        for (const ticket of parents.slice(0, 4)) {
+          yield* Batch.run(ticket.row.id).reschedule({ delay: "1 day" })
+        }
+
+        expect((yield* Jobs.drain({ limit: 1 }).pipe(Effect.provide(Jobs.worker(plan)))).started).toBe(1)
+        const fourth = parents[3]
+        assert.isDefined(fourth)
+        yield* Batch.run(fourth.row.id).reschedule({ delay: 0 })
+        const [pending] = yield* store.pendingRoutes([Work], 1)
+        assert.isDefined(pending)
+        yield* store.route(pending, yield* (yield* Policy.resolve("Send@1", {})).forInput(1))
+        const [child] = yield* store.candidates([Work], 1)
+        const [root] = yield* store.candidates([Batch], 1)
+        assert.isDefined(child)
+        assert.isDefined(root)
+        yield* Trigger.upsert({ ...base, overlap: "replace", limit: 6 })
+        expect(yield* store.tick([Batch], 1)).toBe(0)
+        expect(yield* store.candidates(All.jobs, 1)).toEqual([])
+        expect((yield* store.nextWakeUp([Work])).nextWakeUp).toBeNull()
+
+        for (const ticket of [root, child]) {
+          expect(yield* store.claim({ ticket, worker: "late", lease: 5000 })).toBeUndefined()
+        }
+
+        expect(yield* store.tick([Batch], 1)).toBe(0)
+        expect(yield* store.tick([Batch], 1)).toBe(1)
+        expect((yield* store.read(child.row.id)).state).toBe("Cancelled")
+        expect((yield* store.read(root.row.id)).state).toBe("Cancelled")
+        expect((yield* Jobs.drain().pipe(Effect.provide(Jobs.worker(plan, echo)))).started).toBe(2)
+      })
+    )
+  )
+
+  it.live("installs schedules atomically and counts retained occurrences after removal", () =>
+    check(
+      "reinstall",
+      Effect.gen(function* () {
+        const base = { job: Work, input: 1, every: 1, startsAt: 0, limit: 1 }
+        const once = Trigger.make("once", base)
+        const invalid = Trigger.make("second", { job: Work, input: 1, cron: "not cron" })
+        const install = Layer.build(Jobs.worker(echo, once, invalid))
+        expect((yield* Effect.flip(Effect.scoped(install)))._tag).toBe("Invalid")
+        const control = Trigger.get("once")
+        expect((yield* Effect.flip(control.nextRun))._tag).toBe("NotFound")
+
+        const tick = Jobs.drain().pipe(Effect.provide(Jobs.worker(echo, once)))
+        expect((yield* tick).triggered).toBe(1)
+        yield* control.remove
+        yield* Effect.sleep(5)
+        expect((yield* tick).triggered).toBe(0)
+        expect(yield* control.nextRun).toBeNull()
       })
     )
   )

@@ -2,13 +2,16 @@
 import {
   and,
   asc,
+  count,
   eq,
+  exists,
   getColumns,
   gt,
   inArray,
   isNotNull,
   isNull,
   lte,
+  not,
   notExists,
   sql,
   type SQL
@@ -47,29 +50,71 @@ const selection = { sequence, row, owner, generation, input: { json, projection 
 
 const queries = (db: Database, space: string): Queries.Service => {
   const other = alias(runs, "other")
+  const parent = alias(runs, "parent")
+  const child = alias(runs, "child")
+  const serial = (t: typeof runs | typeof other) => sql`${t.details}::json ->> 'serialTrigger' = 'true'`
 
-  const enabled = [
+  const replacing = (t: typeof runs | typeof other) =>
+    exists(
+      db
+        .select({ id: triggers.id })
+        .from(triggers)
+        .where(
+          and(
+            eq(triggers.space, t.space),
+            eq(triggers.id, t.triggerId),
+            sql`(${triggers.body}::json ->> 'cancelAfter')::bigint > 0`
+          )
+        )
+    )
+
+  const independent = notExists(
+    db
+      .select({ id: parent.id })
+      .from(parent)
+      .innerJoin(child, eq(child.parentId, parent.id))
+      .where(Where.waitsForChild(parent, child, other, runs, serial(other)))
+  )
+
+  const canClaim = (jobs: Queries.Jobs) => [
     notExists(
       db
         .select({ queue: queues.queue })
         .from(queues)
         .where(and(eq(queues.space, space), eq(queues.queue, runs.queue)))
     ),
-    notExists(db.select({ id: other.id }).from(other).where(Where.blocks(other, runs))),
+    not(replacing(runs)),
     notExists(
       db
         .select({ id: other.id })
         .from(other)
-        .where(Where.precedesTrigger(other, runs, sql`${runs.details}::json ->> 'serialTrigger' = 'true'`))
+        .where(Where.blocksChild(other, runs, replacing(other)))
     ),
     notExists(
       db
-        .select({ id: requirements.id })
-        .from(requirements)
-        .innerJoin(meters, and(eq(meters.space, requirements.space), eq(meters.id, requirements.meter)))
-        .where(Where.saturated(runs, requirements, meters))
+        .select({ id: other.id })
+        .from(other)
+        .where(Where.blocks(other, runs, jobs, independent))
+    ),
+    notExists(
+      db
+        .select({ id: other.id })
+        .from(other)
+        .where(Where.precedesTrigger(other, runs, serial(runs)))
     )
-  ] as const
+  ]
+
+  const enabled = (jobs: Queries.Jobs) =>
+    [
+      ...canClaim(jobs),
+      notExists(
+        db
+          .select({ id: requirements.id })
+          .from(requirements)
+          .innerJoin(meters, and(eq(meters.space, requirements.space), eq(meters.id, requirements.meter)))
+          .where(Where.saturated(runs, requirements, meters))
+      )
+    ] as const
 
   const unpinned = notExists(
     db
@@ -155,6 +200,15 @@ const queries = (db: Database, space: string): Queries.Service => {
         search.lock ? request.for("update", search.lock === "skip" ? { skipLocked: true } : {}) : request
       )
     },
+    canClaim: (id, jobs) =>
+      db
+        .select({ id: runs.id })
+        .from(runs)
+        .where(and(Where.address(runs, space, id), ...canClaim(jobs)))
+        .pipe(
+          Wire.read,
+          Effect.map((rows) => rows.length === 1)
+        ),
     insert: Effect.fnUntraced(function* (value, input) {
       const encoded = yield* Wire.encodeRow(value)
 
@@ -326,6 +380,12 @@ const queries = (db: Database, space: string): Queries.Service => {
           .pipe(Wire.write)
       }
     }),
+    retainedCount: (id, job) =>
+      db
+        .select({ total: count() })
+        .from(runs)
+        .where(and(eq(runs.space, space), eq(runs.triggerId, id), Where.same(runs, job)))
+        .pipe(Wire.count),
     trigger: (id) =>
       db
         .select()
@@ -382,7 +442,7 @@ const queries = (db: Database, space: string): Queries.Service => {
         earliest(jobs, runs.leaseUntil),
         earliest(jobs, runs.deadline, Where.recoverable(runs)),
         earliest(jobs, runs.createdAt, eq(runs.routed, false)),
-        earliest(jobs, runs.availableAt, and(Where.ready(runs), ...enabled)),
+        earliest(jobs, runs.availableAt, and(eq(runs.routed, true), Where.ready(runs), ...enabled(jobs))),
         db
           .select({ at: triggers.due })
           .from(triggers)

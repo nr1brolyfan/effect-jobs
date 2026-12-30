@@ -127,8 +127,11 @@ Progress is observational; persist resumable business state separately.
   insertion sequence. `ordering: "fifo"` uses the first concurrency rule's
   key or the job identity without one. Earlier unfinished members, including
   delayed, paused and retrying runs, block that key. Earlier unrouted runs of
-  the same contract can also block allocation. Registering a children plan
-  releases the parent's FIFO position, so children can share the policy.
+  the same contract can also block allocation. For a shared FIFO policy this
+  includes other contracts in the worker's catalog until routing determines
+  their keys. Registering a children plan releases the parent's FIFO position.
+  A serial occurrence waiting for that parent cannot block the children
+  needed to finish it.
 
 See [claims](../src/storage/Claims.ts), [meters](../src/storage/Limits.ts),
 [ownership tests](../tests/execution/Ownership.test.ts) and
@@ -144,7 +147,8 @@ the logical occurrence at equality. Jitter postpones delivery without
 changing identity. `limit` counts emitted occurrences. The cursor and
 submission commit together.
 
-An identical static installation preserves pause, cursor and sampled jitter.
+All static schedules in one worker installation commit together. An identical
+static installation preserves pause, cursor and sampled jitter.
 A different definition under that ID fails static installation. Dynamic
 replacement recalculates the schedule and preserves pause, emitted count
 and the last processed logical occurrence, including skipped occurrences.
@@ -164,7 +168,8 @@ passes. `overlap: "skip"` suppresses a run while earlier work is unfinished;
 `"allow"` permits overlap, `"queue"` serializes claims and `"replace"`
 requests cancellation of active owners and cancels superseded pending runs.
 Replacement scans large backlogs in bounded pages before submitting the new
-serial occurrence. An active owner must settle or lose its lease first.
+serial occurrence. Pending runs and their children cannot be claimed between
+cancellation pages. An active owner must settle or lose its lease first.
 Defaults are `latest` and `skip`. See [schedule arithmetic](../src/core/Schedule.ts),
 [trigger transactions](../src/storage/Triggers.ts) and
 [trigger tests](../tests/execution/Triggers.test.ts).

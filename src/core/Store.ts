@@ -28,6 +28,8 @@ export interface Observation {
 export type Page<A> = { readonly items: ReadonlyArray<A>; readonly next: number | null }
 
 export interface Ticket {
+  /** Contracts visible to the worker that selected this row. */
+  readonly jobs: ReadonlyArray<Model.Reference>
   readonly row: Model.Row
   readonly input: Model.Artifact
   readonly sequence: number
@@ -85,7 +87,8 @@ export interface Service {
   readonly diagnostics: (options: DiagnosticOptions) => Effect.Effect<Diagnostics, OperationError>
   readonly pendingRoutes: (
     jobs: ReadonlyArray<Model.Reference>,
-    limit: number
+    limit: number,
+    after?: number
   ) => Effect.Effect<ReadonlyArray<Ticket>, OperationError>
   readonly route: (ticket: Ticket, execution: Policy.Execution | null) => Effect.Effect<void, OperationError>
   readonly candidates: (
@@ -113,6 +116,10 @@ export interface Service {
     schedule?: ScheduleWake
   ) => Effect.Effect<Observation, OperationError>
   readonly cleanup: (options: CleanupOptions) => Effect.Effect<CleanupReport, OperationError>
+  /** Install one worker's static schedules together, preserving identical definitions. */
+  readonly installTriggers: (
+    definitions: ReadonlyArray<Schedule.Definition>
+  ) => Effect.Effect<void, OperationError | Invalid>
   readonly upsertTrigger: (
     definition: Schedule.Definition,
     replace: boolean

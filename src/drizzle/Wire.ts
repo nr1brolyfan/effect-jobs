@@ -21,6 +21,13 @@ export const rows =
       Effect.mapError((error) => (error instanceof StorageError ? error : Queries.corrupt()))
     )
 
+export const count = <E>(query: Effect.Effect<ReadonlyArray<{ readonly total: number }>, E>) =>
+  query.pipe(
+    read,
+    Effect.flatMap((rows) => Schema.decodeUnknownEffect(Model.Count)(rows[0]?.total)),
+    Effect.mapError((error) => (error instanceof StorageError ? error : Queries.corrupt()))
+  )
+
 export const entry = Schema.Struct({
   ...Queries.Entry.fields,
   owner: Schema.String.pipe(Schema.NullOr),

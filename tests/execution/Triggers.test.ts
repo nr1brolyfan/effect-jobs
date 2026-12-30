@@ -13,6 +13,39 @@ const layer = Layer.merge(Jobs.client(catalog), Jobs.Admin.layer).pipe(Layer.pro
 
 const drain = Jobs.drain().pipe(Effect.provide(Jobs.worker(handler)))
 
+const recordingWorker = (inputs: string[]) =>
+  Jobs.worker(
+    Refresh.handle((input) =>
+      Effect.sync(() => {
+        inputs.push(input)
+      })
+    )
+  )
+
+it.effect("rolls back earlier static triggers when a later cron is invalid", () =>
+  Effect.gen(function* () {
+    const base = { job: Refresh, input: "a" }
+    const first = Trigger.make("first", { ...base, every: 10 })
+    const invalid = Trigger.make("second", { ...base, cron: "not cron" })
+    const install = Layer.build(Jobs.worker(handler, first, invalid))
+    expect((yield* Effect.flip(install))._tag).toBe("Invalid")
+    expect((yield* Effect.flip(Trigger.get(first.id).nextRun))._tag).toBe("NotFound")
+  }).pipe(Effect.provide(layer))
+)
+
+it.effect("rolls back a static installation on conflict and keeps the existing schedule", () =>
+  Effect.gen(function* () {
+    const base = { job: Refresh, input: "a", every: 10 }
+    const existing = yield* Trigger.upsert({ ...base, id: "second" })
+    const first = Trigger.make("first", base)
+    const conflict = Trigger.make(existing.id, { ...base, every: 20 })
+    const install = Layer.build(Jobs.worker(handler, first, conflict))
+    expect(yield* Effect.flip(install)).toMatchObject({ _tag: "Invalid", field: "trigger.id" })
+    expect((yield* Effect.flip(Trigger.get(first.id).nextRun))._tag).toBe("NotFound")
+    expect(yield* existing.nextRun).toBe(10)
+  }).pipe(Effect.provide(layer))
+)
+
 it.effect("updates input and contract version without replaying the same logical occurrence", () =>
   Effect.gen(function* () {
     const base = { id: "revision", job: Refresh, startsAt: 0, every: 10 }
@@ -43,17 +76,60 @@ it.effect("reinstalls a removed trigger without cancelling or duplicating a reta
     yield* Trigger.upsert({ ...base, input: "updated" })
     const inputs: string[] = []
 
-    const worker = Jobs.worker(
-      Refresh.handle((input) =>
-        Effect.sync(() => {
-          inputs.push(input)
-        })
-      )
-    )
-
-    expect(yield* Jobs.drain().pipe(Effect.provide(worker))).toMatchObject({ triggered: 0, started: 1 })
+    const once = Jobs.drain().pipe(Effect.provide(recordingWorker(inputs)))
+    expect(yield* once).toMatchObject({ triggered: 0, started: 1 })
     expect(inputs).toEqual(["original"])
     expect(yield* trigger.nextRun).toBe(10)
+  }).pipe(Effect.provide(layer))
+)
+
+it.effect("counts retained occurrences even when latest skips their slots on reinstallation", () =>
+  Effect.gen(function* () {
+    const base = { id: "latest", job: Refresh, input: "a", startsAt: 0, every: 10, limit: 1 }
+    const trigger = yield* Trigger.upsert(base)
+    expect((yield* drain).triggered).toBe(1)
+    yield* trigger.remove
+    yield* TestClock.adjust(30)
+    const worker = Jobs.worker(handler, Trigger.make(base.id, { ...base, missed: "latest" }))
+    expect(yield* Jobs.drain().pipe(Effect.provide(worker))).toMatchObject({ triggered: 0, started: 0 })
+    expect(yield* trigger.nextRun).toBeNull()
+    yield* trigger.remove
+    yield* Trigger.upsert({ ...base, job: RefreshV2 })
+    const store = yield* Jobs.Store
+    expect(yield* store.tick([RefreshV2], 1)).toBe(1)
+  }).pipe(Effect.provide(layer))
+)
+
+it.effect("counts each retained occurrence once across pages and catch-up", () =>
+  Effect.gen(function* () {
+    const store = yield* Jobs.Store
+    const base = { id: "pages", job: Refresh, input: "a", startsAt: 0, every: 10 }
+    const trigger = yield* Trigger.upsert({ ...base, overlap: "allow", missed: "catch-up" })
+    yield* TestClock.adjust(1_000)
+    expect(yield* store.tick([Refresh], 101)).toBe(101)
+    yield* trigger.remove
+    yield* TestClock.adjust(20)
+    yield* Trigger.upsert({ ...base, overlap: "allow", missed: "catch-up", limit: 102 })
+    expect(yield* store.tick([Refresh], 103)).toBe(1)
+    expect(yield* trigger.nextRun).toBeNull()
+  }).pipe(Effect.provide(layer))
+)
+
+it.effect("keeps the count for a later limit until both the trigger and its runs are removed", () =>
+  Effect.gen(function* () {
+    const base = { id: "history", job: Refresh, input: "a", startsAt: 0, every: 10 }
+    const trigger = yield* Trigger.upsert(base)
+    expect((yield* drain).triggered).toBe(1)
+    yield* trigger.remove
+    yield* Trigger.upsert(base)
+    yield* TestClock.adjust("24 hours")
+    const admin = yield* Jobs.Admin
+    expect((yield* admin.cleanup({ limit: 1 })).removed).toBe(1)
+    yield* Trigger.upsert({ ...base, limit: 1 })
+    expect(yield* trigger.nextRun).toBeNull()
+    yield* trigger.remove
+    yield* Trigger.upsert({ ...base, limit: 1 })
+    expect((yield* drain).triggered).toBe(1)
   }).pipe(Effect.provide(layer))
 )
 
@@ -111,24 +187,28 @@ it.effect("replaces a queued successor while the running owner still holds its l
   }).pipe(Effect.provide(layer))
 )
 
-it.effect("cancels a backlog from another policy in bounded passes before inserting its replacement", () =>
+it.effect("executes only the replacement while draining a backlog in bounded pages", () =>
   Effect.gen(function* () {
     const storage = yield* Jobs.Store
     const admin = yield* Jobs.Admin
-    const base = { id: "backlog", job: Refresh, input: "a", startsAt: 0, every: 10 }
-    const trigger = yield* Trigger.upsert({ ...base, overlap: "allow", missed: "catch-up" })
+    const base = { id: "backlog", job: Refresh, startsAt: 0, every: 10 }
+    const trigger = yield* Trigger.upsert({ ...base, input: "old", overlap: "allow", missed: "catch-up" })
     yield* TestClock.adjust(40)
     expect(yield* storage.tick([Refresh], 5)).toBe(5)
-    yield* Trigger.upsert({ ...base, overlap: "replace" })
+    yield* Trigger.upsert({ ...base, input: "new", overlap: "replace" })
     yield* TestClock.adjust(10)
-    expect(yield* storage.tick([Refresh], 1)).toBe(0)
+    const inputs: string[] = []
+
+    const once = Jobs.drain({ limit: 1 }).pipe(Effect.provide(recordingWorker(inputs)))
+    expect(yield* once).toMatchObject({ triggered: 0, started: 0 })
     expect(yield* trigger.nextRun).toBe(50)
     expect(yield* Stream.runCollect(admin.runs({ status: "Cancelled" }))).toHaveLength(2)
-    expect(yield* storage.tick([Refresh], 1)).toBe(0)
-    expect(yield* storage.tick([Refresh], 1)).toBe(1)
+    expect(yield* once).toMatchObject({ triggered: 0, started: 0 })
+    expect(yield* Stream.runCollect(admin.runs({ status: "Cancelled" }))).toHaveLength(4)
+    expect(yield* once).toMatchObject({ triggered: 1, started: 1, settled: 1 })
     expect(yield* trigger.nextRun).toBe(60)
     expect(yield* Stream.runCollect(admin.runs({ status: "Cancelled" }))).toHaveLength(5)
-    expect((yield* drain).started).toBe(1)
+    expect(inputs).toEqual(["new"])
   }).pipe(Effect.provide(layer))
 )
 

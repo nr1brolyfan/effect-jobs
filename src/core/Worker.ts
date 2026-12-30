@@ -122,8 +122,8 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
 
   const definitions = yield* Effect.forEach(triggers, (trigger) => trigger.prepare)
 
-  for (const definition of definitions) {
-    yield* storage.upsertTrigger(definition, false)
+  if (definitions.length > 0) {
+    yield* storage.installTriggers(definitions)
   }
 
   const capacity = yield* Semaphore.make(options.capacity)

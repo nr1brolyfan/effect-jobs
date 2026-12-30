@@ -50,17 +50,76 @@ const duplicate = (row: Model.Row, existing: Model.Row) =>
 
 const accepts = (jobs: Queries.Jobs, job: Model.Reference) => jobs.some((entry) => same(entry, job))
 
-const enabled = (data: Database, entry: Queries.Entry) => {
+// A queued occurrence cannot take a FIFO position ahead of a child it
+// depends on. Intervening members must also be able to reach that child.
+const waitsForChild = (data: Database, other: Queries.Entry, key: string) => {
+  if (!other.row.details.serialTrigger || other.row.triggerId === null) {
+    return false
+  }
+
+  for (const child of data.entries.values()) {
+    if (
+      child.sequence > other.sequence &&
+      child.row.parentId !== null &&
+      child.row.fifoKey === key &&
+      !Model.terminal(child.row.state)
+    ) {
+      const parent = data.entries.get(child.row.parentId)
+
+      if (
+        parent &&
+        parent.sequence < other.sequence &&
+        parent.row.triggerId === other.row.triggerId &&
+        !Model.terminal(parent.row.state)
+      ) {
+        return true
+      }
+    }
+  }
+
+  return false
+}
+
+const canClaim = (data: Database, entry: Queries.Entry, jobs: Queries.Jobs) => {
   const { row } = entry
+  const parent = row.parentId === null ? undefined : data.entries.get(row.parentId)?.row
+  const triggerId = row.triggerId ?? parent?.triggerId
 
   if (
     data.paused.has(row.queue) ||
-    (row.parentId !== null && data.entries.get(row.parentId)?.row.state !== "WaitingForChildren")
+    (row.parentId !== null && parent?.state !== "WaitingForChildren") ||
+    (triggerId && data.triggers.get(triggerId)?.cancelAfter)
   ) {
     return false
   }
 
-  for (const rule of row.details.execution?.rules ?? []) {
+  if (row.fifoKey !== null || row.details.serialTrigger) {
+    for (const other of data.entries.values()) {
+      if (other.sequence >= entry.sequence || Model.terminal(other.row.state)) {
+        continue
+      }
+
+      if (row.details.serialTrigger && row.triggerId !== null && row.triggerId === other.row.triggerId) {
+        return false
+      }
+
+      if (
+        row.fifoKey !== null &&
+        (row.fifoKey === other.row.fifoKey ||
+          (!other.row.routed &&
+            (same(row, other.row) || (row.fifoKey.startsWith("policy:") && accepts(jobs, other.row))))) &&
+        !waitsForChild(data, other, row.fifoKey)
+      ) {
+        return false
+      }
+    }
+  }
+
+  return true
+}
+
+const enabled = (data: Database, entry: Queries.Entry, jobs: Queries.Jobs) => {
+  for (const rule of entry.row.details.execution?.rules ?? []) {
     if (rule.algorithm === "concurrency") {
       const meter = data.meters.get(rule.id)
 
@@ -70,20 +129,7 @@ const enabled = (data: Database, entry: Queries.Entry) => {
     }
   }
 
-  if (row.fifoKey !== null || row.details.serialTrigger) {
-    for (const other of data.entries.values()) {
-      if (
-        other.sequence < entry.sequence &&
-        ((row.fifoKey !== null && row.fifoKey === other.row.fifoKey) ||
-          (row.details.serialTrigger && row.triggerId !== null && row.triggerId === other.row.triggerId)) &&
-        !Model.terminal(other.row.state)
-      ) {
-        return false
-      }
-    }
-  }
-
-  return true
+  return canClaim(data, entry, jobs)
 }
 
 const wakeUp = (data: Database, jobs: Queries.Jobs) => {
@@ -110,7 +156,7 @@ const wakeUp = (data: Database, jobs: Queries.Jobs) => {
 
     if (!row.routed) {
       include(row.createdAt)
-    } else if (Model.ready(row.state) && enabled(data, entry)) {
+    } else if (Model.ready(row.state) && enabled(data, entry, jobs)) {
       include(row.availableAt)
     }
   }
@@ -238,12 +284,18 @@ export const make = Effect.sync(() => {
           .filter(
             (entry) =>
               Queries.matches(entry, search) &&
-              (search.due === undefined || enabled(data, entry)) &&
+              (search.due === undefined || enabled(data, entry, search.jobs ?? [])) &&
               (search.purge === undefined || !data.notifications.has(entry.row.id))
           )
           .sort(search.due === undefined ? (a, b) => a.sequence - b.sequence : Queries.order)
           .slice(0, search.limit)
       ),
+    canClaim: (id, jobs) =>
+      query((data) => {
+        const entry = data.entries.get(id)
+
+        return entry !== undefined && canClaim(data, entry, jobs)
+      }),
     insert: (row, input) =>
       query((data) => {
         for (const existing of data.entries.values()) {
@@ -370,6 +422,18 @@ export const make = Effect.sync(() => {
             }
           }
         }
+      }),
+    retainedCount: (id, job) =>
+      query((data) => {
+        let total = 0
+
+        for (const { row } of data.entries.values()) {
+          if (row.triggerId === id && Model.identity(row) === Model.identity(job)) {
+            total++
+          }
+        }
+
+        return total
       }),
     trigger: (id) => query((data) => data.triggers.get(id)),
     saveTrigger: (record, insert) =>

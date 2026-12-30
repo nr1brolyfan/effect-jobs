@@ -43,7 +43,7 @@ export const control = Effect.fnUntraced(function* (
 export const make = (
   storage: Records.Storage,
   cancel: (entry: Queries.Entry) => Queries.Query<void>
-): Pick<Store.Service, "trigger" | "upsertTrigger" | "tick"> => {
+): Pick<Store.Service, "trigger" | "installTriggers" | "upsertTrigger" | "tick"> => {
   const { client, queries: q } = storage
 
   const save = Effect.fnUntraced(function* (record: Schedule.Record, insert: boolean = false) {
@@ -71,10 +71,12 @@ export const make = (
       }
     }
 
+    // Removal drops the cursor. Count retained emissions before missed-slot
+    // policies can jump past them, without loading inputs or result documents.
     const initial = yield* Schedule.advance(
       definition,
       current?.lastOccurrence ?? null,
-      current?.count ?? 0,
+      current?.count ?? (yield* q.retainedCount(definition.id, definition.job)),
       now
     )
 
@@ -86,6 +88,15 @@ export const make = (
       if (!concurrent || !Equal.equals(concurrent.definition, definition)) {
         return yield* new Invalid({ field: "trigger.id" })
       }
+    }
+  })
+
+  const install = Effect.fnUntraced(function* (definitions: ReadonlyArray<Schedule.Definition>) {
+    // Concurrent workers may declare the same schedules in different orders.
+    const ordered = [...definitions].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+
+    for (const definition of ordered) {
+      yield* configure(definition, false)
     }
   })
 
@@ -112,18 +123,11 @@ export const make = (
         let skip = next.skip
         const key = `${definition.id}:${next.occurrence}`
 
-        // Removal drops the cursor, but a retained run still owns its occurrence.
-        // Check before replacement so a reinstall cannot cancel that very run.
+        // Installation already counted this run. Preserve its input and avoid
+        // cancelling it when a reinstalled replacement visits the same slot.
         if (!skip) {
           const retained = yield* q.find({ job: definition.job, key: `t:${key}`, limit: 1 })
-
-          if (retained.length > 0) {
-            record = yield* Schedule.advance(definition, next.occurrence, record.count + 1).pipe(
-              Effect.mapError(Queries.corrupt)
-            )
-
-            continue
-          }
+          skip = retained.length > 0
         }
 
         if (!skip && definition.overlap === "skip") {
@@ -187,6 +191,7 @@ export const make = (
   })
 
   return {
+    installTriggers: (definitions) => client.standalone(install(definitions)),
     upsertTrigger: (definition, replace) => client.standalone(configure(definition, replace)),
     trigger: (id, action) => client.standalone(control(storage, id, action)),
     tick: (jobs, limit) => client.standalone(process(jobs, limit))

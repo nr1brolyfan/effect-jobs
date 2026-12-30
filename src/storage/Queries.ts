@@ -16,9 +16,7 @@ export interface Search extends Model.Filter {
   readonly key?: string
   readonly jobs?: Jobs
   readonly unfinished?: boolean
-  readonly before?: number
   readonly after?: number
-  readonly fifoKey?: string
   readonly unrouted?: boolean
   readonly due?: number
   readonly cursor?: Cursor
@@ -57,6 +55,8 @@ export interface Service {
   readonly now: Query<number>
   readonly sample: (after: number, limit: number, queue?: string) => Query<ReadonlyArray<Sample>>
   readonly find: (search: Search) => Query<ReadonlyArray<Entry>>
+  /** Recheck queue, family, trigger and FIFO gates in one snapshot under the claim locks. */
+  readonly canClaim: (id: string, jobs: Jobs) => Query<boolean>
   /** A collision leaves the transaction usable for an exact, locked deduplication check. */
   readonly insert: (row: Model.Row, input: Model.Artifact) => Query<boolean>
   readonly update: (previous: Model.Row, row: Model.Row, fence: boolean) => Query<boolean>
@@ -78,6 +78,7 @@ export interface Service {
   readonly saveMeter: (meter: Meter) => Query<void>
   readonly pruneMeters: (now: number, limit: number) => Query<void>
   readonly trigger: (id: string) => Query<Schedule.Record | undefined>
+  readonly retainedCount: (id: string, job: Model.Reference) => Query<number>
   readonly saveTrigger: (record: Schedule.Record, insert: boolean) => Query<boolean>
   readonly deleteTrigger: (id: string) => Query<void>
   readonly dueTriggers: (jobs: Jobs, now: number, limit: number) => Query<ReadonlyArray<Schedule.Record>>
@@ -105,9 +106,7 @@ export const matches = (entry: Entry, search: Search) => {
     (search.parentId === undefined || row.parentId === search.parentId) &&
     (search.triggerId === undefined || row.triggerId === search.triggerId) &&
     (search.key === undefined || row.key === search.key) &&
-    (search.before === undefined || sequence < search.before) &&
     (search.after === undefined || sequence > search.after) &&
-    (search.fifoKey === undefined || row.fifoKey === search.fifoKey) &&
     (!search.unfinished || !Model.terminal(row.state)) &&
     (!search.unrouted || (!row.routed && !Model.terminal(row.state))) &&
     (search.cursor === undefined || order(entry, search.cursor) > 0) &&

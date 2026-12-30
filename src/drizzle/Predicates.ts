@@ -9,6 +9,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  like,
   lt,
   lte,
   ne,
@@ -61,19 +62,43 @@ export const precedesTrigger = (other: Runs, t: Runs, serial: SQL) =>
     unfinished(other)
   )
 
-export const blocks = (other: Runs, t: Runs) =>
+// A serial occurrence waits for the entire previous family. If it is
+// ahead of a child on that FIFO key, let the key advance through the child.
+export const waitsForChild = (parent: Runs, child: Runs, other: Runs, t: Runs, serial: SQL) =>
+  and(
+    precedesTrigger(parent, other, serial),
+    eq(child.space, parent.space),
+    gt(child.sequence, other.sequence),
+    eq(child.fifoKey, t.fifoKey),
+    unfinished(child)
+  )
+
+export const blocks = (other: Runs, t: Runs, jobs: Queries.Jobs, independent: SQL) =>
   and(
     eq(other.space, t.space),
+    isNotNull(t.fifoKey),
+    lt(other.sequence, t.sequence),
+    unfinished(other),
     or(
-      and(eq(other.id, t.parentId), ne(other.state, "WaitingForChildren")),
+      eq(other.fifoKey, t.fifoKey),
       and(
-        isNotNull(t.fifoKey),
-        eq(other.fifoKey, t.fifoKey),
-        lt(other.sequence, t.sequence),
-        unfinished(other)
+        eq(other.routed, false),
+        or(
+          and(eq(other.name, t.name), eq(other.version, t.version)),
+          and(like(t.fifoKey, "policy:%"), catalog(other, jobs))
+        )
       )
-    )
+    ),
+    independent
   )
+
+export const blocksChild = (other: Runs, t: Runs, replacing: SQL) =>
+  and(
+    eq(other.space, t.space),
+    eq(other.id, t.parentId),
+    or(ne(other.state, "WaitingForChildren"), replacing)
+  )
+
 export const ready = (t: Runs) => inArray(t.state, ["Queued", "Scheduled", "Retrying"])
 export const same = (t: Catalog, job: Model.Reference) =>
   and(eq(t.name, job.name), eq(t.version, job.version))
@@ -95,7 +120,7 @@ export const search = (
   t: Runs,
   space: string,
   search: Queries.Search,
-  enabled: readonly [SQL, ...Array<SQL>],
+  enabled: (jobs: Queries.Jobs) => ReadonlyArray<SQL>,
   unpinned: SQL
 ) =>
   and(
@@ -108,9 +133,7 @@ export const search = (
     search.parentId === undefined ? undefined : eq(t.parentId, search.parentId),
     search.triggerId === undefined ? undefined : eq(t.triggerId, search.triggerId),
     search.key === undefined ? undefined : eq(t.key, search.key),
-    search.before === undefined ? undefined : lt(t.sequence, search.before),
     search.after === undefined ? undefined : gt(t.sequence, search.after),
-    search.fifoKey === undefined ? undefined : eq(t.fifoKey, search.fifoKey),
     search.unfinished ? unfinished(t) : undefined,
     search.unrouted ? and(eq(t.routed, false), unfinished(t)) : undefined,
     search.cursor ? after(t, search.cursor) : undefined,
@@ -119,7 +142,7 @@ export const search = (
       : and(
           eq(t.routed, true),
           ready(t),
-          ...enabled,
+          ...enabled(search.jobs ?? []),
           lte(t.availableAt, search.due),
           or(isNull(t.deadline), gt(t.deadline, search.due))
         ),
