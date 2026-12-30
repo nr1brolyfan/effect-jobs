@@ -54,6 +54,9 @@ fixtures, logs and successful receipts under `.toolchain/release`.
   TestClock verifies creation time, first schedule and the due boundary in
   both projects. `node tests/qualification/creation-time/Installed.ts` isolates
   this check. Adapter imports inspect migration definitions without applying DDL.
+- Run `qualify:sqlite:installed` in a separate Bun project. Reinstall from
+  the frozen Bun lock, compile strict NodeNext declarations, apply the schema
+  to in-memory SQLite, test joined rollback and verify Workflow delivery and replay.
 
 ## Independent runtime evidence
 

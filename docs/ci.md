@@ -202,6 +202,7 @@ adjacent receipts throughout:
 
 ```sh
 bun run qualify:postgresql:installed
+bun run qualify:sqlite:installed
 ALCHEMY_TEST_DEV=true sh examples/cloudflare-do-sqlite/Run.sh "$EFFECT_JOBS_ARCHIVE"
 ```
 

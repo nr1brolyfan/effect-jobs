@@ -109,6 +109,9 @@ jobs:
         run: |
           docker pull postgres:16.15-alpine
           bun run qualify:postgresql:installed 2>&1 | tee "$CI_EVIDENCE/installed-pg.log"
+      - name: Check installed Bun SQLite and Workflow replay
+        if: needs.changes.outputs.sqlite == 'true'
+        run: bun run qualify:sqlite:installed 2>&1 | tee "$CI_EVIDENCE/installed-sqlite.log"
       - name: Exercise SQLite when the combined Bun matrix is not selected
         if: needs.changes.outputs.sqlite == 'true' && needs.changes.outputs.postgresql != 'true'
         run: bun run test:sqlite:bun 2>&1 | tee "$CI_EVIDENCE/bun-sqlite.log"

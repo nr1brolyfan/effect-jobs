@@ -28,6 +28,8 @@ export EFFECT_JOBS_ARCHIVE="$EFFECT_JOBS_ARTIFACT_DIRECTORY/effect-jobs-0.2.0.tg
 bun run release:check
 bun run qualify:release
 bun run qualify:api:installed
+bun run qualify:sqlite:installed
+bun run qualify:postgresql:installed
 ```
 
 Save the whole artifact directory in durable storage. Keep `artifact.json`

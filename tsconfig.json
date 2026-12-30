@@ -162,6 +162,16 @@
             }
           },
           {
+            "include": ["tests/qualification/release/Sqlite.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "@effect/sql-sqlite-bun/SqliteClient#layer",
+                "effect/workflow/Workflow#make",
+                "effect/workflow/WorkflowEngine#layerMemory"
+              ]
+            }
+          },
+          {
             "include": ["tests/runtime/Sqlite.runtime.ts", "tests/runtime/LeaseBoundary.runtime.ts"],
             "options": {
               "allowedUnstableApis": ["@effect/vitest#it", "@effect/sql-sqlite-bun/SqliteClient#layer"]
