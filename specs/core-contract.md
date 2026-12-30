@@ -130,8 +130,8 @@ Progress is observational; persist resumable business state separately.
   the same contract can also block allocation. For a shared FIFO policy this
   includes other contracts in the worker's catalog until routing determines
   their keys. Registering a children plan releases the parent's FIFO position.
-  A serial occurrence waiting for that parent cannot block the children
-  needed to finish it.
+  A serial successor waits outside FIFO while the earlier occurrence has
+  unfinished children. This lets two families use each other's keys.
 
 See [claims](../src/storage/Claims.ts), [meters](../src/storage/Limits.ts),
 [ownership tests](../tests/execution/Ownership.test.ts) and
@@ -169,7 +169,8 @@ passes. `overlap: "skip"` suppresses a run while earlier work is unfinished;
 requests cancellation of active owners and cancels superseded pending runs.
 Replacement scans large backlogs in bounded pages before submitting the new
 serial occurrence. Pending runs and their children cannot be claimed between
-cancellation pages. An active owner must settle or lose its lease first.
+cancellation pages. Once cancellation starts, the chosen logical occurrence
+survives later missed slots. An active owner must settle or lose its lease first.
 Defaults are `latest` and `skip`. See [schedule arithmetic](../src/core/Schedule.ts),
 [trigger transactions](../src/storage/Triggers.ts) and
 [trigger tests](../tests/execution/Triggers.test.ts).

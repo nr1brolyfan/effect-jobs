@@ -50,20 +50,15 @@ const duplicate = (row: Model.Row, existing: Model.Row) =>
 
 const accepts = (jobs: Queries.Jobs, job: Model.Reference) => jobs.some((entry) => same(entry, job))
 
-// A queued occurrence cannot take a FIFO position ahead of a child it
-// depends on. Intervening members must also be able to reach that child.
-const waitsForChild = (data: Database, other: Queries.Entry, key: string) => {
+// A serial successor does not occupy FIFO while its predecessor waits on
+// children. Different families may need one another's keys.
+const waitsForChild = (data: Database, other: Queries.Entry) => {
   if (!other.row.details.serialTrigger || other.row.triggerId === null) {
     return false
   }
 
   for (const child of data.entries.values()) {
-    if (
-      child.sequence > other.sequence &&
-      child.row.parentId !== null &&
-      child.row.fifoKey === key &&
-      !Model.terminal(child.row.state)
-    ) {
+    if (child.row.parentId !== null && !Model.terminal(child.row.state)) {
       const parent = data.entries.get(child.row.parentId)
 
       if (
@@ -108,7 +103,7 @@ const canClaim = (data: Database, entry: Queries.Entry, jobs: Queries.Jobs) => {
         (row.fifoKey === other.row.fifoKey ||
           (!other.row.routed &&
             (same(row, other.row) || (row.fifoKey.startsWith("policy:") && accepts(jobs, other.row))))) &&
-        !waitsForChild(data, other, row.fifoKey)
+        !waitsForChild(data, other)
       ) {
         return false
       }

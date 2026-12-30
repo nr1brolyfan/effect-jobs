@@ -212,6 +212,25 @@ it.effect("executes only the replacement while draining a backlog in bounded pag
   }).pipe(Effect.provide(layer))
 )
 
+it.effect("finishes an admitted replacement even when a later occurrence becomes due between pages", () =>
+  Effect.gen(function* () {
+    const storage = yield* Jobs.Store
+    const base = { id: "moving", job: Refresh, startsAt: 0, every: 10 }
+    const trigger = yield* Trigger.upsert({ ...base, input: "old", overlap: "allow", missed: "catch-up" })
+    yield* TestClock.adjust(20)
+    expect(yield* storage.tick([Refresh], 3)).toBe(3)
+    yield* Trigger.upsert({ ...base, input: "new", overlap: "replace", missed: "skip" })
+    yield* TestClock.adjust(10)
+    const inputs: string[] = []
+    const once = Jobs.drain({ limit: 1 }).pipe(Effect.provide(recordingWorker(inputs)))
+    expect(yield* once).toMatchObject({ triggered: 0, started: 0 })
+    yield* TestClock.adjust(10)
+    expect(yield* once).toMatchObject({ triggered: 1, started: 1 })
+    expect(inputs).toEqual(["new"])
+    expect(yield* trigger.nextRun).toBe(40)
+  }).pipe(Effect.provide(layer))
+)
+
 it.effect("installs a schedule once, respects pause through restarts, and keeps independent history", () =>
   Effect.gen(function* () {
     const hourly = Trigger.make("reports", { job: Refresh, input: "reports", every: "1 hour", limit: 2 })

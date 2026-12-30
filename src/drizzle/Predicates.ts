@@ -62,16 +62,10 @@ export const precedesTrigger = (other: Runs, t: Runs, serial: SQL) =>
     unfinished(other)
   )
 
-// A serial occurrence waits for the entire previous family. If it is
-// ahead of a child on that FIFO key, let the key advance through the child.
-export const waitsForChild = (parent: Runs, child: Runs, other: Runs, t: Runs, serial: SQL) =>
-  and(
-    precedesTrigger(parent, other, serial),
-    eq(child.space, parent.space),
-    gt(child.sequence, other.sequence),
-    eq(child.fifoKey, t.fifoKey),
-    unfinished(child)
-  )
+// A serial successor waiting for an earlier family has no FIFO position:
+// children of multiple families can depend on one another's keys.
+export const waitsForChild = (parent: Runs, child: Runs, other: Runs, serial: SQL) =>
+  and(precedesTrigger(parent, other, serial), eq(child.space, parent.space), unfinished(child))
 
 export const blocks = (other: Runs, t: Runs, jobs: Queries.Jobs, independent: SQL) =>
   and(

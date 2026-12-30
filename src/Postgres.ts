@@ -73,7 +73,7 @@ const queries = (db: Database, space: string): Queries.Service => {
       .select({ id: parent.id })
       .from(parent)
       .innerJoin(child, eq(child.parentId, parent.id))
-      .where(Where.waitsForChild(parent, child, other, runs, serial(other)))
+      .where(Where.waitsForChild(parent, child, other, serial(other)))
   )
 
   const canClaim = (jobs: Queries.Jobs) => [

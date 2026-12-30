@@ -163,7 +163,11 @@ export const make = (
           cancellations -= page.length
 
           if (previous.length > page.length) {
-            record = { ...record, cancelAfter: page.at(-1)?.sequence ?? record.cancelAfter }
+            record = {
+              ...record,
+              occurrence: next.occurrence,
+              cancelAfter: page.at(-1)?.sequence ?? record.cancelAfter
+            }
             break
           }
         }

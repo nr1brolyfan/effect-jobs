@@ -502,6 +502,42 @@ export const suite = <Failure>(check: Test<Failure>) => {
     )
   )
 
+  it.live("joins two serial families whose children need each other's FIFO keys", () =>
+    check(
+      "crossed",
+      Effect.gen(function* () {
+        const policy = Policy.make<number | ReadonlyArray<number>>("shared", {
+          concurrency: { limit: 1, key: (value) => String(typeof value === "number" ? value : value[0]) },
+          ordering: "fifo"
+        })
+
+        for (const id of [1, 2]) {
+          yield* Trigger.upsert({
+            id: `cross-${id}`,
+            job: Batch,
+            input: [id],
+            startsAt: 0,
+            every: 10,
+            missed: "catch-up",
+            overlap: "queue",
+            limit: 2
+          })
+        }
+
+        const parent = Batch.handle(
+          ([key]) => Effect.succeed(Job.children(Work, { inputs: [key === 1 ? 2 : 1] })),
+          { policy }
+        )
+
+        const child = Work.handle((id) => Effect.succeed(String(id)), { policy })
+        const execute = Jobs.drain({ limit: 10 }).pipe(Effect.provide(Jobs.worker(parent, child)))
+        expect((yield* execute).started).toBe(8)
+        const admin = yield* Jobs.Admin
+        expect(yield* Stream.runCollect(admin.runs({ status: "Succeeded" }))).toHaveLength(8)
+      })
+    )
+  )
+
   it.live("fences stale occurrence and child tickets between replacement pages", () =>
     check(
       "replacement",

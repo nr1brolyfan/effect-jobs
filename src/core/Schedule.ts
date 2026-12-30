@@ -113,6 +113,11 @@ export const due = Effect.fnUntraced(function* (record: Record, now: number) {
     return undefined
   }
 
+  // An admitted replacement owns this logical slot until cancellation is complete.
+  if (record.cancelAfter > 0) {
+    return { occurrence, skip: false }
+  }
+
   const until = Math.min(now, definition.endsAt ?? maximum)
 
   const latest = yield* Effect.try({
