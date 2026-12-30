@@ -672,6 +672,7 @@ it.live("preserves the original error and poisons an outer boundary after a fail
           )
 
           assert(Exit.isFailure(failed), "Expected the inner transaction to fail")
+          expect(Cause.hasDies(failed.cause)).toBe(false)
           const errors = A.map(A.filter(failed.cause.reasons, Cause.isFailReason), (reason) => reason.error)
 
           expect(errors).toEqual([

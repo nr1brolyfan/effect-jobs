@@ -24,6 +24,39 @@ const loseResponse = (cause = Cause.fail(lost)) =>
     }
   }))
 
+it.effect("allows a parameterized Effect.fn with Jobs.transaction to run as a savepoint", () =>
+  Effect.gen(function* () {
+    const submit = Effect.fn(function* (key: string) {
+      return yield* Work.submit(undefined, { key })
+    }, Jobs.transaction)
+
+    const run = yield* Jobs.transaction(submit("nested"))
+    expect(yield* run.exists).toBe(true)
+  }).pipe(Effect.provide(layer))
+)
+
+it.effect("never treats an Effect.fnUntraced argument as a commit verifier", () =>
+  Effect.gen(function* () {
+    const calls = yield* Ref.make(0)
+
+    const submit = Effect.fnUntraced(function* (input: {
+      key: string
+      verify: () => Effect.Effect<boolean>
+    }) {
+      return yield* Work.submit(undefined, { key: input.key })
+    }, Jobs.transaction)
+
+    const result = yield* submit({
+      key: "plain",
+      verify: () => Effect.as(Ref.update(calls, Number.increment), true)
+    }).pipe(loseResponse(), Effect.exit)
+
+    expect(yield* Ref.get(calls)).toBe(0)
+    assert(Exit.isFailure(result))
+    expect(result.cause.reasons).toMatchObject([{ _tag: "Fail", error: lost }])
+  }).pipe(Effect.provide(layer))
+)
+
 it.effect("uses each evaluation's own provisional value and reads after the owner has closed", () =>
   Effect.gen(function* () {
     const calls = yield* Ref.make(0)

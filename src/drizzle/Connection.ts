@@ -71,33 +71,35 @@ const unknown = (reason: StorageError["reason"]) =>
 
 const transactionFailure = <E>(
   reason: Cause.Reason<ApplicationFailure<E> | SqlError.SqlError | StorageError>
-): Cause.Reason<E | StorageError> =>
-  Match.value(reason).pipe(
+): Cause.Reason<E | StorageError> => {
+  const failure = (error: unknown) =>
+    Cause.makeFailReason<E | StorageError>(
+      Option.match(
+        Option.liftPredicate(
+          error,
+          (value): value is ApplicationFailure<E> => value instanceof ApplicationFailure
+        ),
+        {
+          onSome: (value) => value.error,
+          onNone: () => unknown(Wire.reason(error))
+        }
+      )
+    ).annotate(Cause.reasonAnnotations(reason))
+
+  return Match.value(reason).pipe(
     Match.tagsExhaustive({
-      Fail: ({ error }) =>
-        Cause.makeFailReason<E | StorageError>(
-          Option.match(
-            Option.liftPredicate(
-              error,
-              (value): value is ApplicationFailure<E> => value instanceof ApplicationFailure
-            ),
-            {
-              onSome: (value) => value.error,
-              onNone: () => unknown(Wire.reason(error))
-            }
-          )
-        ).annotate(Cause.reasonAnnotations(reason)),
-      // Effect promotes a failed rollback to a defect. Keep independent failures
-      // and interruptions, without exposing SQL or treating rollback as confirmed.
+      Fail: ({ error }) => failure(error),
+      // A rollback defect also promotes the wrapped body failure to Die.
+      // Restore its typed channel while preserving independent defects.
       Die: (die) =>
-        Boolean.match(SqlError.isSqlError(die.defect), {
-          onTrue: () =>
-            Cause.makeFailReason(unknown(Wire.reason(die.defect))).annotate(Cause.reasonAnnotations(reason)),
+        Boolean.match(die.defect instanceof ApplicationFailure || SqlError.isSqlError(die.defect), {
+          onTrue: () => failure(die.defect),
           onFalse: () => die
         }),
       Interrupt: (interrupt) => interrupt
     })
   )
+}
 
 // The pinned PostgreSQL driver skips ROLLBACK when a connection has already
 // closed. In that case withTransaction returns only the original body failure.

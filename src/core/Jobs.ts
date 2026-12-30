@@ -123,8 +123,7 @@ type Transaction = <A, E, R, Input>(
   ? Effect.Effect<A, E | OperationError, R | Client>
   : <E2, R2>(body: Effect.Effect<A, E2, R2>) => Effect.Effect<A, E | E2 | OperationError, R | R2 | Client>
 
-/** Use `body.pipe(Jobs.transaction)` to join writes. Only the outer owner can use `Jobs.transaction({ verify })`. */
-export const transaction: Transaction = Function.dual(
+const dispatch: Transaction = Function.dual(
   (args) => Effect.isEffect(args[0]),
   <A, E, R, E2, R2>(body: Effect.Effect<A, E, R>, options?: TransactionOptions<A, E2, R2>) =>
     Effect.flatMap(Client, (client) => {
@@ -136,3 +135,7 @@ export const transaction: Transaction = Function.dual(
       })
     }).pipe(Telemetry.observe("Jobs.transaction"))
 )
+
+// Effect.fn forwards application arguments after the body. Keep them out of the verification options.
+/** Use `body.pipe(Jobs.transaction)` to join writes. Only the outer owner can use `Jobs.transaction({ verify })`. */
+export const transaction: Transaction = (input) => dispatch(input)
