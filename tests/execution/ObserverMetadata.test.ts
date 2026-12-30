@@ -1,24 +1,24 @@
 import { assert, expect, it } from "@effect/vitest"
-import {
-  Array,
-  Cause,
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  Logger,
-  Match,
-  Metric,
-  MutableRef,
-  Option,
-  Record,
-  References,
-  Schema,
-  String,
-  Tracer
-} from "effect"
-import { HttpClient, HttpClientResponse } from "effect/http"
-import { Otlp, OtlpExporter } from "effect/observability"
+import * as Array from "effect/Array"
+import * as Cause from "effect/Cause"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
+import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientResponse from "effect/http/HttpClientResponse"
+import * as Logger from "effect/Logger"
+import * as Match from "effect/Match"
+import * as Metric from "effect/Metric"
+import * as MutableRef from "effect/MutableRef"
+import * as Otlp from "effect/observability/Otlp"
+import * as OtlpExporter from "effect/observability/OtlpExporter"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import * as References from "effect/References"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
+import * as Tracer from "effect/Tracer"
 import { observe } from "../../src/core/Telemetry.js"
 import { decodeFrame } from "./Otlp.js"
 

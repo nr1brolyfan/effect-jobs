@@ -5,24 +5,22 @@ import { assert } from "chai"
 import { eq, sql } from "drizzle-orm"
 import { text, pgTable } from "drizzle-orm/pg-core"
 import * as Pg from "drizzle-orm/postgres/effect"
-import {
-  Array,
-  Boolean,
-  Config,
-  Number,
-  String,
-  Record,
-  Effect,
-  Ref,
-  Layer,
-  Redacted,
-  Schedule,
-  Schema,
-  Stream
-} from "effect"
 import { Jobs } from "effect-jobs"
 import * as Postgres from "effect-jobs/postgres"
-import { HttpServerRequest } from "effect/http"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Config from "effect/Config"
+import * as Effect from "effect/Effect"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as Layer from "effect/Layer"
+import * as Number from "effect/Number"
+import * as Record from "effect/Record"
+import * as Redacted from "effect/Redacted"
+import * as Ref from "effect/Ref"
+import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
+import * as String from "effect/String"
 import { DeliverInvoice } from "../src/Domain.js"
 import { handleIssue } from "../src/Issue.js"
 import { invoices, receipts, tenants } from "../src/Tables.js"

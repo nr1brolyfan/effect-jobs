@@ -1,5 +1,7 @@
 import { it } from "@effect/vitest"
-import { Boolean, Effect, String } from "effect"
+import * as Boolean from "effect/Boolean"
+import * as Effect from "effect/Effect"
+import * as String from "effect/String"
 import { expect } from "vitest"
 import { serveGuide } from "./Guide.js"
 import { runQualification } from "./Runner.js"

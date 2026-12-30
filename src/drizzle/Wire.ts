@@ -1,5 +1,12 @@
-import { Array, Cause, Effect, flow, Number, Option, Predicate, Schema } from "effect"
-import { isSqlError, type SqlErrorReason } from "effect/sql/SqlError"
+import { flow } from "effect"
+import * as Array from "effect/Array"
+import * as Cause from "effect/Cause"
+import * as Effect from "effect/Effect"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
+import * as Schema from "effect/Schema"
+import * as SqlError from "effect/sql/SqlError"
 import { StorageError } from "../core/Errors.js"
 import * as Model from "../core/Model.js"
 import * as Operation from "../core/Operation.js"
@@ -19,12 +26,12 @@ const reasons = {
   AuthorizationError: "Authorization",
   SqlSyntaxError: "Other",
   UnknownError: "Other"
-} satisfies Record<SqlErrorReason["_tag"], StorageError["reason"]>
+} satisfies Record<SqlError.SqlErrorReason["_tag"], StorageError["reason"]>
 
 // Drizzle wraps a failed query in EffectDrizzleQueryError with a Cause.
 // Keep only the reason; its SQL, parameters and driver exception are private.
 export const reason = (error: unknown): StorageError["reason"] =>
-  Option.liftPredicate(error, isSqlError).pipe(
+  Option.liftPredicate(error, SqlError.isSqlError).pipe(
     Option.orElse(() =>
       Option.liftPredicate(error, Predicate.isTagged("EffectDrizzleQueryError")).pipe(
         Option.filter(Predicate.hasProperty("cause")),
@@ -32,7 +39,7 @@ export const reason = (error: unknown): StorageError["reason"] =>
         Option.filter(Cause.isCause),
         Option.filter((cause) => cause.reasons.length === 1),
         Option.flatMap(Cause.findErrorOption),
-        Option.filter(isSqlError)
+        Option.filter(SqlError.isSqlError)
       )
     ),
     Option.match({ onSome: (sql) => reasons[sql.reason._tag], onNone: () => "Other" })

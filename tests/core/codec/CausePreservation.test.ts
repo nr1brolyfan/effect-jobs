@@ -1,19 +1,17 @@
 import { assert, it } from "@effect/vitest"
-import {
-  Array,
-  Cause,
-  Effect,
-  Exit,
-  Layer,
-  Match,
-  Number,
-  Ref,
-  Result,
-  Schema,
-  SchemaGetter,
-  SchemaIssue,
-  String
-} from "effect"
+import * as Array from "effect/Array"
+import * as Cause from "effect/Cause"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Layer from "effect/Layer"
+import * as Match from "effect/Match"
+import * as Number from "effect/Number"
+import * as Ref from "effect/Ref"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import * as SchemaGetter from "effect/SchemaGetter"
+import * as SchemaIssue from "effect/SchemaIssue"
+import * as String from "effect/String"
 import { Job, Jobs, Payload } from "../../../src/index.js"
 import { JobPayloadCodecError } from "../../../src/internal/codec/Artifact.js"
 import type { EncodedJobPayload } from "../../../src/internal/codec/Artifact.js"

@@ -4,22 +4,20 @@ import { makeCallback } from "alchemy/Callback"
 import { eq, sql } from "drizzle-orm"
 import * as Db from "drizzle-orm/effect-sqlite-do"
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
-import {
-  Array,
-  Boolean,
-  Clock,
-  Data,
-  Option,
-  Effect,
-  Exit,
-  Layer,
-  Match,
-  Schema,
-  Stream,
-  Tracer
-} from "effect"
-import { HttpServerRequest } from "effect/http/HttpServerRequest"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Clock from "effect/Clock"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as Response from "effect/http/HttpServerResponse"
+import * as Layer from "effect/Layer"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
+import * as Tracer from "effect/Tracer"
 import * as AlchemyJobs from "../../../src/Alchemy.js"
 import { Job, Jobs, Retry } from "../../../src/index.js"
 import * as Sqlite from "../../../src/Sqlite.js"
@@ -333,7 +331,7 @@ export default Cloudflare.Worker(
 
     return {
       fetch: Effect.gen(function* () {
-        const req = yield* HttpServerRequest
+        const req = yield* HttpServerRequest.HttpServerRequest
         const url = new URL(req.url, "http://localhost")
         const tenant = objects.getByName(url.searchParams.get("tenant") ?? "first")
 

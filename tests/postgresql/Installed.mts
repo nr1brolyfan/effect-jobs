@@ -3,9 +3,16 @@ import { isDeepStrictEqual } from "node:util"
 import { sql } from "drizzle-orm"
 import { integer, pgTable } from "drizzle-orm/pg-core"
 import * as Pg from "drizzle-orm/postgres/effect"
-import { Array, Console, Effect, Layer, Redacted, Schedule, Schema, Stream } from "effect"
 import { Job, Jobs } from "effect-jobs"
 import * as Postgres from "effect-jobs/postgres"
+import * as Array from "effect/Array"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Redacted from "effect/Redacted"
+import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 
 const Send = Job.make("Send", { input: Schema.Int, success: Schema.String })
 const orders = pgTable("orders", { id: integer("id").primaryKey() })

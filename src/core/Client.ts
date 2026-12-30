@@ -1,4 +1,5 @@
-import { Context, Effect } from "effect"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
 import type * as Codec from "./Codec.js"
 import { Invalid } from "./Errors.js"
 import type * as Store from "./Store.js"

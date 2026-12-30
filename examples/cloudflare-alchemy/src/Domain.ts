@@ -1,5 +1,8 @@
-import { Data, Effect, Match, Schema } from "effect"
 import { Job } from "effect-jobs"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as Match from "effect/Match"
+import * as Schema from "effect/Schema"
 
 export class AdmissionRejected extends Data.TaggedError("AdmissionRejected")<{}> {}
 export class OperationUnconfirmed extends Data.TaggedError("OperationUnconfirmed")<{}> {}

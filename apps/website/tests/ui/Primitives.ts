@@ -9,7 +9,13 @@ import { NodeRuntime } from "@effect/platform-node"
 import { chromium, expect } from "@playwright/test"
 // Use Vitest’s Chai assertions directly: importing Vitest here conflicts with Playwright’s global matchers.
 import { assert } from "chai"
-import { Config, Console, Effect, Match, MutableRef, Option, Schema } from "effect"
+import * as Config from "effect/Config"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
+import * as Match from "effect/Match"
+import * as MutableRef from "effect/MutableRef"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 import { auditAccessibility } from "../modernization/Axe.ts"
 
 const require = createRequire(resolve("apps/playground-worker/package.json"))

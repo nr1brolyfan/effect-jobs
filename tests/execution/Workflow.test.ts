@@ -1,24 +1,25 @@
 import { inspect } from "node:util"
 import { assert, expect, it } from "@effect/vitest"
-import {
-  Array as Arr,
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Match,
-  Metric,
-  MutableRef,
-  Option,
-  Scheduler,
-  Schema,
-  Stream,
-  String as Str,
-  Tracer
-} from "effect"
-import { TestClock } from "effect/testing"
-import { Activity, DurableDeferred, Workflow, WorkflowEngine } from "effect/workflow"
+import * as Arr from "effect/Array"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
+import * as Layer from "effect/Layer"
+import * as Match from "effect/Match"
+import * as Metric from "effect/Metric"
+import * as MutableRef from "effect/MutableRef"
+import * as Option from "effect/Option"
+import * as Scheduler from "effect/Scheduler"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
+import * as Str from "effect/String"
+import * as TestClock from "effect/testing/TestClock"
+import * as Tracer from "effect/Tracer"
+import * as Activity from "effect/workflow/Activity"
+import * as DurableDeferred from "effect/workflow/DurableDeferred"
+import * as Workflow from "effect/workflow/Workflow"
+import * as WorkflowEngine from "effect/workflow/WorkflowEngine"
 import { Job, Jobs } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
 import * as WorkflowJob from "../../src/WorkflowJob.js"

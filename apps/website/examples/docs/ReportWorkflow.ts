@@ -1,6 +1,8 @@
-import { Effect, Number, Schema } from "effect"
 import { Job, Jobs, Policy, Retry, Trigger } from "effect-jobs"
 import * as WorkflowJob from "effect-jobs/workflow"
+import * as Effect from "effect/Effect"
+import * as Number from "effect/Number"
+import * as Schema from "effect/Schema"
 
 export const Report = Job.make("Report", {
   input: Schema.Array(Schema.Int),

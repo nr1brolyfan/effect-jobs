@@ -2,7 +2,10 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import { CloudflareEnvironment } from "@alchemy.run/cloudflare/CloudflareEnvironment"
 import * as Alchemy from "alchemy"
 import { Stage } from "alchemy/Stage"
-import { Config, Effect, Schema, SchemaIssue } from "effect"
+import * as Config from "effect/Config"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
+import * as SchemaIssue from "effect/SchemaIssue"
 
 // Alchemy Stack accepts ConfigError and the CLI renders it as a user-facing error.
 const admissionError = (message: string) =>

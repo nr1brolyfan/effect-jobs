@@ -1,5 +1,5 @@
-import { Schema } from "effect"
 import { Job, Jobs } from "effect-jobs"
+import * as Schema from "effect/Schema"
 
 // #region contract
 const Order = Schema.Struct({ orderId: Schema.NonEmptyString })

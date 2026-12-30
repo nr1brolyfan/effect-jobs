@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { it } from "@effect/vitest"
-import { Array, Effect } from "effect"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
 import { assert, expect } from "vitest"
 import { createAssets } from "../../../playground-worker/src/assets/StaticAssets.js"
 

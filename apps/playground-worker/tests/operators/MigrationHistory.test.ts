@@ -1,4 +1,4 @@
-import { Array } from "effect"
+import * as Array from "effect/Array"
 import { describe, expect, it } from "vitest"
 import * as OperatorSchema from "../../src/persistence/commands/OperatorSchema.js"
 import { migrations } from "../../src/persistence/MigrationRegistry.js"

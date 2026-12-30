@@ -1,15 +1,13 @@
-import {
-  Array,
-  Boolean,
-  Match,
-  Number as Num,
-  Predicate,
-  DateTime,
-  Duration,
-  Effect,
-  Option,
-  Schema
-} from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as DateTime from "effect/DateTime"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Match from "effect/Match"
+import * as Num from "effect/Number"
+import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
+import * as Schema from "effect/Schema"
 import { Invalid } from "./Errors.js"
 
 export const maximum = 253_402_300_799_999

@@ -1,19 +1,17 @@
-import {
-  Array,
-  Boolean,
-  Iterable,
-  Match,
-  Option,
-  Cause,
-  Clock,
-  Context,
-  Effect,
-  Exit,
-  Metric,
-  References,
-  Scope,
-  Tracer
-} from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Cause from "effect/Cause"
+import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Iterable from "effect/Iterable"
+import * as Match from "effect/Match"
+import * as Metric from "effect/Metric"
+import * as Option from "effect/Option"
+import * as References from "effect/References"
+import * as Scope from "effect/Scope"
+import * as Tracer from "effect/Tracer"
 import { LeaseLost, StorageError } from "./Errors.js"
 import type * as Model from "./Model.js"
 

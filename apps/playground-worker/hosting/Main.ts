@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { BunRuntime } from "@effect/platform-bun"
-import { Boolean, Effect, String } from "effect"
+import * as Boolean from "effect/Boolean"
+import * as Effect from "effect/Effect"
+import * as String from "effect/String"
 import { createAssets } from "../src/assets/StaticAssets.js"
 import { preview } from "./Preview.js"
 

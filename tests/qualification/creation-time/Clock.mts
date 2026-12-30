@@ -1,8 +1,10 @@
 import { assert } from "chai"
-import { Effect, Layer, Schema } from "effect"
 import { Job, Jobs, Run } from "effect-jobs"
 import * as TestJobs from "effect-jobs/testing"
-import { TestClock } from "effect/testing"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
+import * as TestClock from "effect/testing/TestClock"
 
 const Task = Job.make("Clock")
 

@@ -1,5 +1,10 @@
 import { definePlugin, defineRule, type Context, type ESTree, type Node } from "@oxlint/plugins"
-import { Array, Boolean, Match, Option, Predicate, String } from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
+import * as String from "effect/String"
 
 const syntax = (selector: string, message: string) =>
   defineRule({

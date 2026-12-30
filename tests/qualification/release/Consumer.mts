@@ -1,9 +1,14 @@
 import { assert } from "chai"
-import { Array, Boolean, Effect, Layer, Schema, Stream } from "effect"
 import { Job, Jobs, Payload, Policy, Retry, type Run, Trigger } from "effect-jobs"
 import * as Cli from "effect-jobs/cli"
 import * as TestJobs from "effect-jobs/testing"
 import * as WorkflowJob from "effect-jobs/workflow"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 
 const envelope = Payload.protected(Schema.Struct({ fingerprint: Schema.String, value: Schema.String }))
 

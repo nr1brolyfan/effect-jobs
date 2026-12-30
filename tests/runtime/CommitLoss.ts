@@ -1,5 +1,10 @@
 import { createServer, createConnection, type Socket } from "node:net"
-import { Array, Boolean, Effect, MutableRef, Option, Redacted } from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Effect from "effect/Effect"
+import * as MutableRef from "effect/MutableRef"
+import * as Option from "effect/Option"
+import * as Redacted from "effect/Redacted"
 
 // Only used in front of this test's local, disposable PostgreSQL. Pass through the
 // startup / auth exchange as usual, then drop the first durable COMMIT response.

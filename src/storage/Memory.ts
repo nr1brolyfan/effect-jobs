@@ -1,18 +1,16 @@
-import {
-  Array,
-  Boolean,
-  Function,
-  Iterable,
-  MutableRef,
-  Order,
-  String,
-  pipe,
-  Context,
-  Effect,
-  Option,
-  Schema,
-  Semaphore
-} from "effect"
+import { pipe } from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
+import * as Iterable from "effect/Iterable"
+import * as MutableRef from "effect/MutableRef"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Schema from "effect/Schema"
+import * as Semaphore from "effect/Semaphore"
+import * as String from "effect/String"
 import type { Sample } from "../core/Diagnostics.js"
 import { TransactionRequired } from "../core/Errors.js"
 import * as Model from "../core/Model.js"

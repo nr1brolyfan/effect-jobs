@@ -1,22 +1,20 @@
-import {
-  Array,
-  Boolean,
-  Clock,
-  Context,
-  Duration,
-  Effect,
-  Fiber,
-  Layer,
-  Match,
-  Metric,
-  MutableRef,
-  Option,
-  References,
-  Schema,
-  Scope,
-  Semaphore,
-  Tracer
-} from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as Layer from "effect/Layer"
+import * as Match from "effect/Match"
+import * as Metric from "effect/Metric"
+import * as MutableRef from "effect/MutableRef"
+import * as Option from "effect/Option"
+import * as References from "effect/References"
+import * as Schema from "effect/Schema"
+import * as Scope from "effect/Scope"
+import * as Semaphore from "effect/Semaphore"
+import * as Tracer from "effect/Tracer"
 import * as Catalog from "./Catalog.js"
 import type { Contract } from "./Codec.js"
 import { Invalid, StorageError } from "./Errors.js"

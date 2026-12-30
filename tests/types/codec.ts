@@ -1,4 +1,6 @@
-import { Context, Effect, Schema } from "effect"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 import { Payload } from "../../src/index.js"
 import type { EncodedJobPayload, JobPayloadCodecError } from "../../src/internal/codec/Artifact.js"
 import { decodeJobPayload, encodeJobPayload } from "../../src/JobPayloadCodec.js"

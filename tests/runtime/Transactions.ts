@@ -1,16 +1,14 @@
-import {
-  Array,
-  Boolean,
-  Cause,
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  FiberSet,
-  Scheduler,
-  Stream,
-  Tracer
-} from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Cause from "effect/Cause"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
+import * as FiberSet from "effect/FiberSet"
+import * as Scheduler from "effect/Scheduler"
+import * as Stream from "effect/Stream"
+import * as Tracer from "effect/Tracer"
 import { assert, expect } from "vitest"
 import { Jobs } from "../../src/index.js"
 

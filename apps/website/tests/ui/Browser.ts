@@ -1,6 +1,6 @@
 import { NodeRuntime } from "@effect/platform-node"
 import { expect } from "@playwright/test"
-import { Effect } from "effect"
+import * as Effect from "effect/Effect"
 import { withPreview } from "./Preview.ts"
 
 NodeRuntime.runMain(

@@ -1,6 +1,7 @@
 import { integer, pgTable, text } from "drizzle-orm/pg-core"
 import * as Pg from "drizzle-orm/postgres/effect"
-import { Effect, Schema } from "effect"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 import { Job } from "../../../src/index.js"
 
 export const Deliver = Job.make("Deliver", { input: Schema.String, success: Schema.String })

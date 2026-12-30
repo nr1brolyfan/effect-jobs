@@ -3,23 +3,24 @@
 import { once } from "node:events"
 import { createServer } from "node:http"
 import { assert, chai, expect, it } from "@effect/vitest"
-import {
-  Array,
-  Boolean,
-  Cause,
-  Clock,
-  Match,
-  MutableRef,
-  Effect,
-  Exit,
-  Layer,
-  Logger,
-  Metric,
-  Option,
-  References
-} from "effect"
-import { FetchHttpClient, HttpClient } from "effect/http"
-import { OtlpExporter, OtlpSerialization, OtlpTracer } from "effect/observability"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Cause from "effect/Cause"
+import * as Clock from "effect/Clock"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import * as HttpClient from "effect/http/HttpClient"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Match from "effect/Match"
+import * as Metric from "effect/Metric"
+import * as MutableRef from "effect/MutableRef"
+import * as OtlpExporter from "effect/observability/OtlpExporter"
+import * as OtlpSerialization from "effect/observability/OtlpSerialization"
+import * as OtlpTracer from "effect/observability/OtlpTracer"
+import * as Option from "effect/Option"
+import * as References from "effect/References"
 import { observe } from "../../src/core/Telemetry.js"
 import { decodeTrace } from "./Otlp.js"
 

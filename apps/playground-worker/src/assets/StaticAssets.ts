@@ -2,7 +2,11 @@
 import { createHash } from "node:crypto"
 import { readFileSync, readdirSync } from "node:fs"
 import { resolve, extname, relative } from "node:path"
-import { Array, Boolean, Match, Option, String } from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as String from "effect/String"
 
 type Asset = readonly [string | Uint8Array<ArrayBuffer>, string]
 interface AssetsOptions {

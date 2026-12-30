@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest"
-import { Effect, Schema } from "effect"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 import { checkScripts, checkSources } from "../scripts/Architecture.ts"
 
 const file = (filename: string, source = "") => ({ filename, source })
@@ -7,7 +8,7 @@ const file = (filename: string, source = "") => ({ filename, source })
 it("allows a service to use a store contract and an adapter to supply queries", () => {
   checkSources([
     file("src/core/Worker.ts", 'import type { Service } from "./Store.js"'),
-    file("src/core/Store.ts"),
+    file("src/core/Store.ts", 'import * as Effect from "effect/Effect"'),
     file("src/storage/Queries.ts"),
     file("src/Postgres.ts", 'import "drizzle-orm/pg-core"; import "./storage/Queries.js"'),
     file("apps/example/src/Worker.ts", 'import "effect-jobs/postgres"'),
@@ -40,6 +41,8 @@ it("checks intermediate modules even when reached only through a type re-export"
 it.each([
   ["src/core/Job.ts", 'import "node:fs"'],
   ["src/core/Errors.ts", 'import "effect/sql/SqlError"'],
+  ["src/core/Errors.ts", 'import "effect/workflow/Workflow"'],
+  ["src/core/Errors.ts", 'import "effect/testing/TestClock"'],
   ["src/core/Worker.ts", 'import("cloudflare:workers")'],
   ["src/core/Job.ts", "import(adapter)"],
   ["src/storage/Engine.ts", 'require("pg")'],

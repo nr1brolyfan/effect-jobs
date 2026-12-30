@@ -1,4 +1,6 @@
-import { Array, MutableRef, Option } from "effect"
+import * as Array from "effect/Array"
+import * as MutableRef from "effect/MutableRef"
+import * as Option from "effect/Option"
 import { useEffect, useState, useEffectEvent, type RefObject } from "react"
 
 /** Browser observation FFI. Each mounted island owns its observers and listeners. */

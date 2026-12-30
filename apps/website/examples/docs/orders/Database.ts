@@ -1,8 +1,9 @@
 import { sql } from "drizzle-orm"
 import { pgTable, text } from "drizzle-orm/pg-core"
 import * as Pg from "drizzle-orm/postgres/effect"
-import { Effect, type Redacted } from "effect"
 import * as Postgres from "effect-jobs/postgres"
+import * as Effect from "effect/Effect"
+import type * as Redacted from "effect/Redacted"
 
 export const orders = pgTable("orders", {
   id: text("id").primaryKey(),

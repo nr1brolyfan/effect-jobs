@@ -2,7 +2,12 @@ import { execFile } from "node:child_process"
 import { mkdir, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { promisify } from "node:util"
-import { Boolean, Data, Effect, Match, Option, Predicate } from "effect"
+import * as Boolean from "effect/Boolean"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 
 class QualificationFailure extends Data.TaggedError("QualificationFailure")<{
   readonly message: string

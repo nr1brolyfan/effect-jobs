@@ -4,17 +4,15 @@ import { fileURLToPath } from "node:url"
 import { NodeRuntime } from "@effect/platform-node"
 import { expect } from "@playwright/test"
 import { assert } from "chai"
-import {
-  Array as A,
-  Boolean as B,
-  Config,
-  Console,
-  Effect,
-  MutableRef,
-  Option,
-  Schema,
-  String as S
-} from "effect"
+import * as A from "effect/Array"
+import * as B from "effect/Boolean"
+import * as Config from "effect/Config"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
+import * as MutableRef from "effect/MutableRef"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import * as S from "effect/String"
 import { extractRegion } from "../../src/components/docs/ExtractExample.ts"
 import { launch } from "../modernization/FixtureServer.ts"
 import { serveGuide } from "../modernization/Guide.ts"

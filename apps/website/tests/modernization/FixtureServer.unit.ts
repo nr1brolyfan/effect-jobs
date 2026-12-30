@@ -1,6 +1,7 @@
 import { setImmediate } from "node:timers/promises"
 import { it } from "@effect/vitest"
-import { Boolean, Effect } from "effect"
+import * as Boolean from "effect/Boolean"
+import * as Effect from "effect/Effect"
 import { assert, expect } from "vitest"
 import { serve } from "./FixtureServer.js"
 

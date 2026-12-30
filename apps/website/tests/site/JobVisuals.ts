@@ -3,7 +3,13 @@ import { resolve, join } from "node:path"
 import { NodeRuntime } from "@effect/platform-node"
 import { chromium, expect } from "@playwright/test"
 import { assert } from "chai"
-import { Array as Arr, Boolean, Config, Console, Effect, MutableRef, Schema } from "effect"
+import * as Arr from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Config from "effect/Config"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
+import * as MutableRef from "effect/MutableRef"
+import * as Schema from "effect/Schema"
 
 const root = resolve(import.meta.dirname, "../../../..")
 

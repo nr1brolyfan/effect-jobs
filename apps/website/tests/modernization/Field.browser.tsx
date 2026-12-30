@@ -1,5 +1,7 @@
 import { it } from "@effect/vitest"
-import { Array, Effect, Option } from "effect"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import { createElement, type ReactElement } from "react"
 import { assert, expect, vi } from "vitest"
 import { page, userEvent } from "vitest/browser"

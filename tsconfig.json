@@ -16,6 +16,7 @@
     "plugins": [
       {
         "name": "@effect/language-service",
+        "namespaceImportPackages": ["effect"],
         "diagnosticSeverity": {
           "anyUnknownInErrorContext": "error",
           "effectFnImplicitAny": "error",

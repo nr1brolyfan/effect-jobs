@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Redacted, Result } from "effect"
+import * as Redacted from "effect/Redacted"
+import * as Result from "effect/Result"
 import * as Disposable from "../qualification/DisposablePostgres.js"
 
 /** Do not read DATABASE_URL. Only hand out credentials for the verified, loopback-only child. */

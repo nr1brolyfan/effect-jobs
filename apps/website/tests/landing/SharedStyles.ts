@@ -3,7 +3,11 @@ import { readFile, readdir } from "node:fs/promises"
 import { resolve } from "node:path"
 import { expect, type Page } from "@playwright/test"
 import { assert } from "chai"
-import { Array as Arr, Boolean, Effect, Option, String } from "effect"
+import * as Arr from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as String from "effect/String"
 
 export const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 

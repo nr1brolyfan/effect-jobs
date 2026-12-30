@@ -1,4 +1,13 @@
-import { Array, Boolean, Effect, Iterable, Match, MutableRef, Order, Record, Result, Schema } from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Effect from "effect/Effect"
+import * as Iterable from "effect/Iterable"
+import * as Match from "effect/Match"
+import * as MutableRef from "effect/MutableRef"
+import * as Order from "effect/Order"
+import * as Record from "effect/Record"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
 import { JobPayloadCodecError, maximumJobPayloadDepth } from "./Artifact.js"
 
 const encoder = new TextEncoder()

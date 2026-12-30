@@ -20,7 +20,7 @@ together and run `bun demo.ts`. No database is required.
 The schemas determine the input to `submit` and the result of `run.await`.
 
 ```ts
-import { Schema } from "effect"
+import * as Schema from "effect/Schema"
 import { Job } from "effect-jobs"
 
 export const CountWords = Job.make("article.count-words", {
@@ -34,7 +34,7 @@ export const CountWords = Job.make("article.count-words", {
 whitespace-separated words and allows four concurrent runs.
 
 ```ts
-import { Effect } from "effect"
+import * as Effect from "effect/Effect"
 import { Jobs } from "effect-jobs"
 import { CountWords } from "./article.js"
 
@@ -51,7 +51,9 @@ export const worker = Jobs.worker(
 decoded result.
 
 ```ts
-import { Console, Effect, Layer } from "effect"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import { Jobs } from "effect-jobs"
 import * as TestJobs from "effect-jobs/testing"
 import { CountWords } from "./article.js"
@@ -90,7 +92,7 @@ Effect Drizzle database for the insert and the SQLite store.
 
 ```ts
 import { sqliteTable, text } from "drizzle-orm/sqlite-core"
-import { Effect } from "effect"
+import * as Effect from "effect/Effect"
 import { type Job, Jobs } from "effect-jobs"
 import * as Sqlite from "effect-jobs/sqlite"
 import { CountWords } from "./article.js"
@@ -122,7 +124,9 @@ and prints `3`. Use a file for persistence across restarts.
 import * as Client from "@effect/sql-sqlite-bun/SqliteClient"
 import { sql } from "drizzle-orm"
 import * as Db from "drizzle-orm/effect-sqlite-bun"
-import { Console, Effect, Layer } from "effect"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import { Jobs } from "effect-jobs"
 import * as Sqlite from "effect-jobs/sqlite"
 import { CountWords } from "./article.js"
@@ -172,7 +176,8 @@ PostgreSQL client to this polling process.
 
 ```ts
 import * as Pg from "drizzle-orm/postgres/effect"
-import { Effect, Layer } from "effect"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import { Jobs } from "effect-jobs"
 import * as Postgres from "effect-jobs/postgres"
 import { worker } from "./worker.js"
@@ -192,7 +197,8 @@ built with the full `state.raw.storage`. Use `alchemy` and
 
 ```ts
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Effect, Layer } from "effect"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import { Jobs } from "effect-jobs"
 import * as AlchemyJobs from "effect-jobs/alchemy"
 import type * as Sqlite from "effect-jobs/sqlite"
@@ -226,8 +232,9 @@ client. The workflow suspends while the job runs. A separate dispatcher
 delivers the result to the same engine.
 
 ```ts
-import { Effect, Schema } from "effect"
-import { Workflow } from "effect/workflow"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
+import * as Workflow from "effect/workflow/Workflow"
 import * as WorkflowJob from "effect-jobs/workflow"
 import { CountWords } from "./article.js"
 

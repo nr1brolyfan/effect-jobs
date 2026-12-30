@@ -5,6 +5,7 @@
     "plugins": [
       {
         "name": "@effect/language-service",
+        "namespaceImportPackages": ["effect"],
         "overrides": [
           {
             "include": ["hosting/Database.ts"],

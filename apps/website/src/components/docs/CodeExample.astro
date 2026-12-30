@@ -1,7 +1,8 @@
 ---
 import { Code } from "@astrojs/starlight/components"
 import { root } from "astro:config/server"
-import { Effect, Option } from "effect"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import { loadExample, addedLines } from "./ExtractExample.js"
 
 interface Props {

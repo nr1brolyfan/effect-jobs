@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
-import { Effect, Array } from "effect"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
 import { runFixture } from "./FixtureServer.ts"
 
 // The fixture serves the pinned axe-core script on its own origin.

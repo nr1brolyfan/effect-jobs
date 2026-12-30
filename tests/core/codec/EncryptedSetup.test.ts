@@ -1,17 +1,15 @@
 import { describe, expect, it } from "@effect/vitest"
-import {
-  Array,
-  Match,
-  MutableRef,
-  String,
-  Cause,
-  Context,
-  Effect,
-  Exit,
-  Layer,
-  Schema,
-  SchemaGetter
-} from "effect"
+import * as Array from "effect/Array"
+import * as Cause from "effect/Cause"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Layer from "effect/Layer"
+import * as Match from "effect/Match"
+import * as MutableRef from "effect/MutableRef"
+import * as Schema from "effect/Schema"
+import * as SchemaGetter from "effect/SchemaGetter"
+import * as String from "effect/String"
 import { Job, Jobs, Payload } from "../../../src/index.js"
 import { encryptionBoundary } from "../../../src/internal/codec/EncryptedBoundary.js"
 import { decodeJobPayload, encodeJobPayload } from "../../../src/JobPayloadCodec.js"

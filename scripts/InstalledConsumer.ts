@@ -1,7 +1,8 @@
 import * as fs from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { Array, Effect } from "effect"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
 
 // Keep optional peers in the checkout out of the consumer's module search path.
 export const installedConsumer = (suite: "public" | "public-api" | "postgresql" | "creation-time") => {

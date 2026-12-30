@@ -1,4 +1,4 @@
-import { Array } from "effect"
+import * as Array from "effect/Array"
 import { expect, test } from "vitest"
 import { plan } from "./Support.ts"
 

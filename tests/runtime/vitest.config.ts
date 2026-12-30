@@ -1,4 +1,4 @@
-import { Boolean } from "effect"
+import * as Boolean from "effect/Boolean"
 import { defineConfig } from "vitest/config"
 export default defineConfig({
   test: {

@@ -1,4 +1,4 @@
-import { Array } from "effect"
+import * as Array from "effect/Array"
 import type { UserConfig } from "vite-plus"
 
 // effect-tsgo patches Oxlint at runtime. Stock Vite+ only lists the built-in plugins.

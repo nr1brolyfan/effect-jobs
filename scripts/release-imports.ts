@@ -1,17 +1,15 @@
 import { posix, resolve } from "node:path"
-import {
-  Array,
-  Boolean,
-  Iterable,
-  Match,
-  MutableRef,
-  Option,
-  Order,
-  Record,
-  Result,
-  Schema,
-  String
-} from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Iterable from "effect/Iterable"
+import * as Match from "effect/Match"
+import * as MutableRef from "effect/MutableRef"
+import * as Option from "effect/Option"
+import * as Order from "effect/Order"
+import * as Record from "effect/Record"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
 import * as ts from "typescript/unstable/ast"
 import { createVirtualFileSystem } from "typescript/unstable/fs"
 import { API } from "typescript/unstable/sync"

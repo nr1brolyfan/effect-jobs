@@ -26,6 +26,7 @@
     "plugins": [
       {
         "name": "@effect/language-service",
+        "namespaceImportPackages": ["effect"],
         "overrides": [
           {
             "include": ["Worker.mts"],

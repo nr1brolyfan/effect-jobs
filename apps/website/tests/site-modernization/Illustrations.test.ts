@@ -1,4 +1,5 @@
-import { Array, Option } from "effect"
+import * as Array from "effect/Array"
+import * as Option from "effect/Option"
 import { describe, expect, it } from "vitest"
 import { maximum, presentation } from "../../src/components/docs/VisualState.js"
 import { drainTrace } from "../../src/components/docs/WorkerDrainTrace.js"

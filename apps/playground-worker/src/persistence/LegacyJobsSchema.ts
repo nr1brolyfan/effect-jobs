@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { String } from "effect"
+import * as String from "effect/String"
 import { relations } from "./authority/Schema.js"
 
 // These identifiers and constraints are inputs to registered v1, v6 and v7

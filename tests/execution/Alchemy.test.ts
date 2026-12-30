@@ -9,21 +9,19 @@ import {
   type CallbackStatus
 } from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import {
-  Boolean,
-  Clock,
-  Context,
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Match,
-  MutableRef,
-  Schema,
-  type Scope
-} from "effect"
-import { TestClock } from "effect/testing"
+import * as Boolean from "effect/Boolean"
+import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
+import * as Layer from "effect/Layer"
+import * as Match from "effect/Match"
+import * as MutableRef from "effect/MutableRef"
+import * as Schema from "effect/Schema"
+import type * as Scope from "effect/Scope"
+import * as TestClock from "effect/testing/TestClock"
 import { coordinator } from "../../src/Alchemy.js"
 import { Job, Jobs } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"

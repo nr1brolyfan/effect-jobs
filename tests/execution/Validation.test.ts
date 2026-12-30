@@ -1,5 +1,9 @@
 import { expect, it } from "@effect/vitest"
-import { Effect, Layer, Match, Schema, String } from "effect"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Match from "effect/Match"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
 import { Job, Jobs, Trigger } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
 

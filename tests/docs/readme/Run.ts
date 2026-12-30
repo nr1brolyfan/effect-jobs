@@ -1,6 +1,10 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { Array, Console, Effect, Record, String } from "effect"
+import * as Array from "effect/Array"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
+import * as Record from "effect/Record"
+import * as String from "effect/String"
 import { assert } from "vitest"
 import manifest from "../../../package.json" with { type: "json" }
 import { qualify, root } from "../Examples.ts"

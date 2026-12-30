@@ -1,6 +1,6 @@
 import { resolve } from "node:path"
 import { assert } from "chai"
-import { Effect } from "effect"
+import * as Effect from "effect/Effect"
 import { createAssets } from "../../../playground-worker/src/assets/StaticAssets.ts"
 import { runFixture, serve } from "./FixtureServer.ts"
 

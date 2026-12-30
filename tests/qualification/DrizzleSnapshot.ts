@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { Array, Boolean, Record, Result, Schema, String as Str } from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Record from "effect/Record"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import * as Str from "effect/String"
 import { assert } from "vitest"
 import type repository from "../../package.json"
 

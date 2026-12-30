@@ -1,4 +1,4 @@
-import { Array } from "effect"
+import * as Array from "effect/Array"
 import { assert, describe, expect, it } from "vitest"
 import { formatDateTime } from "../../../playground/src/ui/DateTimeFormat.js"
 

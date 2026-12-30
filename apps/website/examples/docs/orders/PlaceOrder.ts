@@ -1,8 +1,10 @@
 import { eq } from "drizzle-orm"
 import * as Pg from "drizzle-orm/postgres/effect"
-import { Data, Effect, Layer } from "effect"
 import { Jobs } from "effect-jobs"
 import * as Postgres from "effect-jobs/postgres"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import { Confirm, Invoice, Orders } from "./Contracts.js"
 import { orders } from "./Database.js"
 

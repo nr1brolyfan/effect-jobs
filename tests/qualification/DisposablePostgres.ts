@@ -1,5 +1,12 @@
 import { execFileSync } from "node:child_process"
-import { MutableRef, Option, Array, Boolean, Record, Result, Schema, String as Str } from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as MutableRef from "effect/MutableRef"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import * as Str from "effect/String"
 import { assert } from "vitest"
 
 const validated = <A>(result: Result.Result<A, Schema.SchemaError>) =>

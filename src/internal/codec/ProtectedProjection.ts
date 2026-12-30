@@ -1,19 +1,17 @@
-import {
-  Array,
-  Boolean,
-  Iterable,
-  Match,
-  MutableRef,
-  Option,
-  Predicate,
-  Record,
-  String,
-  Cause,
-  Effect,
-  Exit,
-  Schema,
-  SchemaAST
-} from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Cause from "effect/Cause"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Iterable from "effect/Iterable"
+import * as Match from "effect/Match"
+import * as MutableRef from "effect/MutableRef"
+import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
+import * as Record from "effect/Record"
+import * as Schema from "effect/Schema"
+import * as SchemaAST from "effect/SchemaAST"
+import * as String from "effect/String"
 import {
   JobPayloadCodecError,
   maximumJobPayloadSchemaPathBytes,

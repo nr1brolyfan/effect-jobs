@@ -1,4 +1,6 @@
-import { Effect, Layer, Option } from "effect"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import { Jobs } from "../../src/index.js"
 import * as Engine from "../../src/storage/Engine.js"
 import * as Memory from "../../src/storage/Memory.js"

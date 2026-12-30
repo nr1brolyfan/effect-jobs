@@ -2,23 +2,21 @@ import { beforeAll, assert, expect, it } from "@effect/vitest"
 import { and, eq, sql } from "drizzle-orm"
 import { boolean, integer, pgTable, text } from "drizzle-orm/pg-core"
 import * as Pg from "drizzle-orm/postgres/effect"
-import {
-  Array as A,
-  Boolean,
-  Cause,
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  MutableRef,
-  Number as Num,
-  Option,
-  Ref,
-  Schedule,
-  Schema,
-  Stream
-} from "effect"
+import * as A from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Cause from "effect/Cause"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
+import * as Layer from "effect/Layer"
+import * as MutableRef from "effect/MutableRef"
+import * as Num from "effect/Number"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
+import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 import { clock, events, operations, runs } from "../../src/drizzle/PostgresTables.js"
 import { Job, Jobs, Policy } from "../../src/index.js"
 import * as Postgres from "../../src/Postgres.js"

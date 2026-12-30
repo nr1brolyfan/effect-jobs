@@ -1,4 +1,4 @@
-import { Boolean } from "effect"
+import * as Boolean from "effect/Boolean"
 
 export const hosted = Object.freeze({
   credential: "__Host-playground",

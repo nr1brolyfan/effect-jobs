@@ -1,4 +1,5 @@
-import { Effect, Option } from "effect"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import "../../../playground/src/styles/Jobs.css"
 import { createRoot } from "react-dom/client"
 import { DateTime } from "../../../playground/src/ui/DateTime.js"

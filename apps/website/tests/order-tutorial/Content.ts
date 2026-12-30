@@ -1,7 +1,10 @@
 import { readFileSync, readdirSync } from "node:fs"
 import { resolve } from "node:path"
 import { NodeRuntime } from "@effect/platform-node"
-import { Array, Console, Effect, String } from "effect"
+import * as Array from "effect/Array"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
+import * as String from "effect/String"
 import { assert } from "vitest"
 import { checkSnippets } from "../docs-reference/Snippets.ts"
 

@@ -3,7 +3,15 @@ import { readFile, mkdtemp, rm, mkdir } from "node:fs/promises"
 import { createServer, type RequestListener } from "node:http"
 import { resolve } from "node:path"
 import { promisify } from "node:util"
-import { Data, Effect, Exit, FiberSet, Match, Option, Ref, Scope, Config } from "effect"
+import * as Config from "effect/Config"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as FiberSet from "effect/FiberSet"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
+import * as Scope from "effect/Scope"
 
 const playground = resolve(import.meta.dirname, "../../../playground")
 

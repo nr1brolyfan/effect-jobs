@@ -1,7 +1,11 @@
 import { assert, it } from "@effect/vitest"
-import { Array, Effect, Layer, Schema, Stream } from "effect"
 import { Jobs } from "effect-jobs"
 import * as TestJobs from "effect-jobs/testing"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 import { Command, matches, Snapshot } from "../src/Dashboard.js"
 import { catalog, Charge } from "../src/Jobs.js"
 

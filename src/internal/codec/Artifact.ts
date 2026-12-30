@@ -1,4 +1,6 @@
-import { Data, type Effect, type Schema } from "effect"
+import * as Data from "effect/Data"
+import type * as Effect from "effect/Effect"
+import type * as Schema from "effect/Schema"
 
 /**
  * Current canonical encoded payload/projection format discriminator.

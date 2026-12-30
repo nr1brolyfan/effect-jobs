@@ -1,16 +1,14 @@
-import {
-  Array,
-  Boolean,
-  Cause,
-  Clock,
-  Effect,
-  Exit,
-  Fiber,
-  MutableRef,
-  Number as Num,
-  Option,
-  type Scope
-} from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Cause from "effect/Cause"
+import * as Clock from "effect/Clock"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
+import * as MutableRef from "effect/MutableRef"
+import * as Num from "effect/Number"
+import * as Option from "effect/Option"
+import type * as Scope from "effect/Scope"
 import * as Executor from "./Executor.js"
 import type * as Job from "./Job.js"
 import * as Model from "./Model.js"

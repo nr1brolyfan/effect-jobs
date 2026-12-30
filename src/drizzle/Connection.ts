@@ -1,20 +1,18 @@
-import {
-  Array,
-  Boolean,
-  Cause,
-  Data,
-  Effect,
-  Exit,
-  Iterable,
-  Match,
-  Option,
-  Ref,
-  References,
-  Schema,
-  String
-} from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Cause from "effect/Cause"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Iterable from "effect/Iterable"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
+import * as References from "effect/References"
+import * as Schema from "effect/Schema"
 import * as SqlClient from "effect/sql/SqlClient"
-import { isSqlError, type SqlError } from "effect/sql/SqlError"
+import * as SqlError from "effect/sql/SqlError"
+import * as String from "effect/String"
 import type { Cleanup } from "../core/Cleanup.js"
 import { Invalid, StorageError, TransactionRequired } from "../core/Errors.js"
 import { Name } from "../core/Policy.js"
@@ -72,7 +70,7 @@ const unknown = (reason: StorageError["reason"]) =>
   new StorageError({ operation: "transaction", outcome: "Unknown", reason })
 
 const transactionFailure = <E>(
-  reason: Cause.Reason<ApplicationFailure<E> | SqlError | StorageError>
+  reason: Cause.Reason<ApplicationFailure<E> | SqlError.SqlError | StorageError>
 ): Cause.Reason<E | StorageError> =>
   Match.value(reason).pipe(
     Match.tagsExhaustive({
@@ -92,7 +90,7 @@ const transactionFailure = <E>(
       // Effect promotes a failed rollback to a defect. Keep independent failures
       // and interruptions, without exposing SQL or treating rollback as confirmed.
       Die: (die) =>
-        Boolean.match(isSqlError(die.defect), {
+        Boolean.match(SqlError.isSqlError(die.defect), {
           onTrue: () =>
             Cause.makeFailReason(unknown(Wire.reason(die.defect))).annotate(Cause.reasonAnnotations(reason)),
           onFalse: () => die
@@ -166,7 +164,7 @@ const begin =
                   saved.reasons.length === 0 &&
                     Array.some(
                       cause.reasons,
-                      (reason) => Cause.isDieReason(reason) && isSqlError(reason.defect)
+                      (reason) => Cause.isDieReason(reason) && SqlError.isSqlError(reason.defect)
                     ),
                   {
                     onTrue: () =>

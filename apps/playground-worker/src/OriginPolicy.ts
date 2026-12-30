@@ -1,4 +1,7 @@
-import { Array, Match, Option, String } from "effect"
+import * as Array from "effect/Array"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as String from "effect/String"
 
 export interface Config {
   readonly configuredOrigin: string

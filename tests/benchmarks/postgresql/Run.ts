@@ -1,5 +1,8 @@
 import "../../postgresql/Source.ts"
-import { Array, Console, Effect, Schema } from "effect"
+import * as Array from "effect/Array"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 import { plan } from "./Support.ts"
 
 const print = (value: unknown) =>

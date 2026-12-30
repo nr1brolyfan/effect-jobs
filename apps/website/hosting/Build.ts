@@ -5,7 +5,10 @@ import { fileURLToPath } from "node:url"
 import source from "@alchemy.run/frontend-frameworks/astro/source"
 import { NodeRuntime } from "@effect/platform-node"
 import { PlatformServices } from "alchemy/Util/PlatformServices"
-import { Console, Effect, Record, Schema } from "effect"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
+import * as Record from "effect/Record"
+import * as Schema from "effect/Schema"
 import { assert } from "vitest"
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url))

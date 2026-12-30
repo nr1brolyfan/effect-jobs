@@ -3,12 +3,17 @@ import * as Client from "@effect/sql-sqlite-do/SqliteClient"
 import { eq, sql } from "drizzle-orm"
 import * as Db from "drizzle-orm/effect-sqlite-do"
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
-import { Array, Effect, Layer, Match, Option, Schema } from "effect"
 import { Job, Jobs } from "effect-jobs"
 import * as AlchemyJobs from "effect-jobs/alchemy"
 import * as Sqlite from "effect-jobs/sqlite"
-import { HttpServerRequest } from "effect/http/HttpServerRequest"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as Response from "effect/http/HttpServerResponse"
+import * as Layer from "effect/Layer"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 
 const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 const Deliver = Job.make("DeliverInvoice", { input: Schema.String, success: Schema.String })
@@ -102,7 +107,7 @@ export default Cloudflare.Worker(
 
     return {
       fetch: Effect.gen(function* () {
-        const request = yield* HttpServerRequest
+        const request = yield* HttpServerRequest.HttpServerRequest
         const { pathname } = new URL(request.url, "http://localhost")
         const id = /^\/invoices\/([0-9]{1,12})$/.exec(pathname)?.[1]
 

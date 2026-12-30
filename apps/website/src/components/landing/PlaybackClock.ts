@@ -1,7 +1,7 @@
-import { match } from "effect/Boolean"
+import * as Boolean from "effect/Boolean"
 import * as MutableRef from "effect/MutableRef"
-import { divide } from "effect/Number"
-import { getOrElse } from "effect/Option"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
 import { required } from "../illustrations/Required.js"
 
 export interface Stage {
@@ -85,7 +85,7 @@ export class PlaybackClock {
     return this.duration - this.elapsed
   }
   get ratio() {
-    return getOrElse(divide(this.remaining, this.duration), () => 0)
+    return Option.getOrElse(Number.divide(this.remaining, this.duration), () => 0)
   }
 
   advance(delta: number) {
@@ -94,7 +94,7 @@ export class PlaybackClock {
   private advanceStage(delta: number) {
     MutableRef.set(this.#elapsed, Math.min(this.duration, this.elapsed + delta))
 
-    return match(this.remaining > 0, {
+    return Boolean.match(this.remaining > 0, {
       onTrue: () => false,
       onFalse: () => {
         MutableRef.increment(this.#phase)

@@ -2,7 +2,12 @@
 import { readFile, realpath } from "node:fs/promises"
 import { resolve, relative, isAbsolute } from "node:path"
 import { fileURLToPath } from "node:url"
-import { Array, Boolean, Data, Effect, Option, String } from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as String from "effect/String"
 
 class ExampleExtractionError extends Data.TaggedError("ExampleExtractionError")<{
   readonly message: string

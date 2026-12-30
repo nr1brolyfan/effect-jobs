@@ -1,5 +1,5 @@
-import { Schema } from "effect"
 import { Jobs, Run } from "effect-jobs"
+import * as Schema from "effect/Schema"
 
 export type Scenario = typeof Scenario.Type
 export const Scenario = Schema.Literals(["Email", "Charge", "Export", "Scheduled"])

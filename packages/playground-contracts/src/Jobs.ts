@@ -1,5 +1,5 @@
-import { Schema } from "effect"
 import { Job, Jobs } from "effect-jobs"
+import * as Schema from "effect/Schema"
 
 const order = Schema.Struct({ order: Schema.String.check(Schema.isBetweenLength(1, 64)) })
 

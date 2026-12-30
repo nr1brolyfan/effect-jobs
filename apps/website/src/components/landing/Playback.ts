@@ -1,7 +1,7 @@
 import * as Arr from "effect/Array"
-import { match } from "effect/Boolean"
+import * as Boolean from "effect/Boolean"
 import * as MutableRef from "effect/MutableRef"
-import { increment } from "effect/Number"
+import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 import { createElement, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
@@ -10,7 +10,9 @@ import { PlaybackClock, transactionStages, workerStages, codeOperations } from "
 import type { SceneKind, CodeOperation } from "./PlaybackClock.js"
 
 type Outcome = "commit" | "rollback"
-const when = <A>(enabled: boolean, run: () => A) => match(enabled, { onTrue: run, onFalse: () => undefined })
+
+const when = <A>(enabled: boolean, run: () => A) =>
+  Boolean.match(enabled, { onTrue: run, onFalse: () => undefined })
 
 // oxlint-disable-next-line effect-jobs/no-global-time -- Partial frames need the same time origin as requestAnimationFrame.
 const frameTime = () => performance.now()
@@ -63,13 +65,13 @@ export default function Playback() {
 
   const refresh = () => {
     drawRef.current?.()
-    render(increment)
+    render(Number.increment)
   }
 
   const clocks = { transaction, worker }
 
   const visiblePhase = (clock: PlaybackClock, fallback: number) =>
-    match(environment.ready, { onTrue: () => clock.phase, onFalse: () => fallback })
+    Boolean.match(environment.ready, { onTrue: () => clock.phase, onFalse: () => fallback })
 
   const txPhase = visiblePhase(transaction, 3)
   const workerPhase = visiblePhase(worker, 4)
@@ -92,9 +94,9 @@ export default function Playback() {
 
         main.setAttribute(
           "data-result",
-          match(currentTx < 3, {
+          Boolean.match(currentTx < 3, {
             onTrue: () => "pending",
-            onFalse: () => match(committed, { onTrue: () => "saved", onFalse: () => "rolled-back" })
+            onFalse: () => Boolean.match(committed, { onTrue: () => "saved", onFalse: () => "rolled-back" })
           })
         )
 
@@ -121,7 +123,7 @@ export default function Playback() {
                 .querySelector<HTMLElement>(".stage-progress")
                 ?.style.setProperty(
                   "transform",
-                  `scaleX(${match(active, { onTrue: () => clock.ratio, onFalse: () => 0 })})`
+                  `scaleX(${Boolean.match(active, { onTrue: () => clock.ratio, onFalse: () => 0 })})`
                 )
             })
           }
@@ -134,7 +136,7 @@ export default function Playback() {
           line.setAttribute("aria-disabled", String(!allowed))
 
           when(line.getAttribute("role") === "button", () =>
-            line.setAttribute("tabindex", match(allowed, { onTrue: () => "0", onFalse: () => "-1" }))
+            line.setAttribute("tabindex", Boolean.match(allowed, { onTrue: () => "0", onFalse: () => "-1" }))
           )
         })
 
@@ -174,7 +176,7 @@ export default function Playback() {
             }
 
             setEnvironment((previous) =>
-              match(
+              Boolean.match(
                 previous.ready === next.ready &&
                   previous.reduced === next.reduced &&
                   previous.transactionVisible === next.transactionVisible &&
@@ -191,7 +193,7 @@ export default function Playback() {
 
           const observer = new IntersectionObserver((entries) => {
             Arr.forEach(entries, (entry) =>
-              match(entry.isIntersecting, {
+              Boolean.match(entry.isIntersecting, {
                 onTrue: () => visible.add(entry.target),
                 onFalse: () => visible.delete(entry.target)
               })
@@ -210,7 +212,7 @@ export default function Playback() {
             animation.current?.cancel()
             transaction.finish()
 
-            match(motion.matches, { onTrue: () => worker.finish(), onFalse: () => worker.reset() })
+            Boolean.match(motion.matches, { onTrue: () => worker.finish(), onFalse: () => worker.reset() })
 
             update()
             refresh()
@@ -333,7 +335,7 @@ export default function Playback() {
 
         drawRef.current?.()
 
-        when(txChanged || workerChanged, () => render(increment))
+        when(txChanged || workerChanged, () => render(Number.increment))
       }
 
       const next = (now: number) => {
@@ -425,7 +427,7 @@ export default function Playback() {
       settle()
       animation.current?.cancel()
 
-      match(kind === "transaction", {
+      Boolean.match(kind === "transaction", {
         onTrue: () => {
           transaction.seek(phase)
           worker.reset(true)
@@ -465,14 +467,15 @@ export default function Playback() {
       const replay = clock.terminal
       settle()
 
-      match(replay, {
+      Boolean.match(replay, {
         onTrue: () => {
           animation.current?.cancel()
           clock.reset()
 
           when(kind === "transaction", () => worker.reset())
         },
-        onFalse: () => match(clock.paused, { onTrue: () => clock.resume(), onFalse: () => clock.pause() })
+        onFalse: () =>
+          Boolean.match(clock.paused, { onTrue: () => clock.resume(), onFalse: () => clock.pause() })
       })
 
       refresh()
@@ -482,10 +485,10 @@ export default function Playback() {
   const playButton = (kind: SceneKind) => {
     const clock = clocks[kind]
 
-    const { label, icon } = match(clock.terminal, {
+    const { label, icon } = Boolean.match(clock.terminal, {
       onTrue: () => ({ label: "Replay", icon: "↻" }),
       onFalse: () =>
-        match(clock.paused, {
+        Boolean.match(clock.paused, {
           onTrue: () => ({ label: "Play", icon: "▷" }),
           onFalse: () => ({ label: "Pause", icon: "Ⅱ" })
         })
@@ -511,14 +514,14 @@ export default function Playback() {
     const disabled = kind === "worker" && !eligible
 
     const stageLabel = (terminal: boolean, label: string) =>
-      match(kind === "transaction" && terminal && outcome === "rollback", {
+      Boolean.match(kind === "transaction" && terminal && outcome === "rollback", {
         onTrue: () => "Rollback",
         onFalse: () => label
       })
 
-    const status = match(clock.paused, {
+    const status = Boolean.match(clock.paused, {
       onTrue: () => ", paused",
-      onFalse: () => match(clock.terminal, { onTrue: () => ", finished", onFalse: () => "" })
+      onFalse: () => Boolean.match(clock.terminal, { onTrue: () => ", finished", onFalse: () => "" })
     })
 
     return createElement(
@@ -558,7 +561,7 @@ export default function Playback() {
       createElement(
         "span",
         { className: "visually-hidden", "aria-live": "polite", "aria-atomic": true },
-        match(disabled, {
+        Boolean.match(disabled, {
           onTrue: () => "Waiting for a committed job",
           onFalse: () => `${stageLabel(clock.terminal, clock.stage.label)}${status}`
         })

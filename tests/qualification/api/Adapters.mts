@@ -1,8 +1,9 @@
 import { assert } from "chai"
-import { Array, Effect } from "effect"
 import * as Alchemy from "effect-jobs/alchemy"
 import * as Postgres from "effect-jobs/postgres"
 import * as Sqlite from "effect-jobs/sqlite"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
 
 assert.strictEqual(typeof Alchemy.durableObject, "function")
 assert.strictEqual(typeof Alchemy.coordinator, "function")

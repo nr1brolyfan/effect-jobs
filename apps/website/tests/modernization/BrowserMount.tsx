@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import * as Effect from "effect/Effect"
 import { act, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 

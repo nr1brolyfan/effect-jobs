@@ -1,7 +1,15 @@
 import { names } from "@effect-jobs/playground-contracts/Cookies"
 import { Command, Launch, matches, Snapshot } from "@effect-jobs/playground-contracts/Dashboard"
-import { Array, Boolean, Cause, Data, Effect, Match, Option, Schema, String } from "effect"
 import { Jobs, Run } from "effect-jobs"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Cause from "effect/Cause"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
 
 export type Request = Command | Launch
 export const pending = Schema.fromJsonString(Schema.Union([Command, Launch]))

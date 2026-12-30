@@ -1,5 +1,7 @@
 import { registerHooks } from "node:module"
-import { Array, Boolean, String } from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as String from "effect/String"
 
 // Node strips TypeScript in the standalone processes. Resolve only our local source imports.
 const roots = Array.map(["../../src/", "../"], (path) => new URL(path, import.meta.url).href)

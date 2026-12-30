@@ -13,8 +13,14 @@ import { createHash } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { dirname, extname, resolve } from "node:path"
 import { assert } from "chai"
-import { Array, Boolean, Data, Effect, Order, Record, String } from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as Order from "effect/Order"
+import * as Record from "effect/Record"
 import * as Schema from "effect/Schema"
+import * as String from "effect/String"
 
 const landingFiles = Array.append(
   Array.map(

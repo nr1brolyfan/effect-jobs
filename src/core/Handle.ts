@@ -1,4 +1,10 @@
-import { Array, Boolean, Effect, Match, Option, Schema, Stream } from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Effect from "effect/Effect"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 import { access, Client } from "./Client.js"
 import * as Codec from "./Codec.js"
 import {

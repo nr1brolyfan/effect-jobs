@@ -1,5 +1,7 @@
 import { parseArgs } from "node:util"
-import { Boolean, Result, Schema } from "effect"
+import * as Boolean from "effect/Boolean"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
 
 const invalid = (error: Error): never => {
   // oxlint-disable-next-line effect-jobs/no-throw -- Synchronous CLI argument parsing propagates validation errors to callers.

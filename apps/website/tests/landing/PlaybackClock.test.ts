@@ -1,4 +1,4 @@
-import { Array } from "effect"
+import * as Array from "effect/Array"
 import { expect, test } from "vitest"
 import { PlaybackClock, transactionStages, workerStages } from "../../src/components/landing/PlaybackClock.ts"
 

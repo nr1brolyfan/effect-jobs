@@ -1,6 +1,11 @@
 /** Real local AES-GCM/HMAC fixture. Application-owned, never a library default. */
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto"
-import { Boolean, Context, Data, Effect, Layer, Schema } from "effect"
+import * as Boolean from "effect/Boolean"
+import * as Context from "effect/Context"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
 import { Payload } from "../../../src/index.js"
 
 export const Document = Schema.Struct({

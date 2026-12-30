@@ -1,4 +1,5 @@
-import { Effect, Schema } from "effect"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 import { Job, Jobs } from "effect-jobs"
 export { JobApi } from "effect-jobs" // reject TS2305
 export { JobProducer } from "effect-jobs/JobProducer" // reject TS2307

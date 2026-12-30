@@ -1,6 +1,7 @@
 import { NodeRuntime } from "@effect/platform-node"
 import { expect } from "@playwright/test"
-import { Effect, MutableRef } from "effect"
+import * as Effect from "effect/Effect"
+import * as MutableRef from "effect/MutableRef"
 import { withPreview } from "./Preview.ts"
 
 NodeRuntime.runMain(

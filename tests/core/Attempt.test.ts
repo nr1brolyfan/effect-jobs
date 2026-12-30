@@ -1,19 +1,17 @@
 import { expect, it } from "@effect/vitest"
-import {
-  Array,
-  Cause,
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Match,
-  Number,
-  Ref,
-  Schema,
-  SchemaGetter
-} from "effect"
-import { TestClock } from "effect/testing"
+import * as Array from "effect/Array"
+import * as Cause from "effect/Cause"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
+import * as Layer from "effect/Layer"
+import * as Match from "effect/Match"
+import * as Number from "effect/Number"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import * as SchemaGetter from "effect/SchemaGetter"
+import * as TestClock from "effect/testing/TestClock"
 import { Job, Jobs, Retry } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
 

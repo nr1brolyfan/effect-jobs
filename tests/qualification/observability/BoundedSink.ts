@@ -1,5 +1,6 @@
 // Application-owned synthetic OTLP sink, not a shipped library provider.
-import type { Logger as Log, Tracer as Trace } from "effect"
+import type * as Log from "effect/Logger"
+import type * as Trace from "effect/Tracer"
 import { effect, http } from "./Probe.ts"
 
 const {

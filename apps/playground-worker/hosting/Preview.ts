@@ -1,21 +1,19 @@
 import * as Cookies from "@effect-jobs/playground-contracts/Cookies"
 import { Command, Launch } from "@effect-jobs/playground-contracts/Dashboard"
-import {
-  Array,
-  Boolean,
-  Number,
-  Clock,
-  Data,
-  Option,
-  Ref,
-  String,
-  Effect,
-  Exit,
-  Schema,
-  Scope,
-  Semaphore
-} from "effect"
 import { Run } from "effect-jobs"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Clock from "effect/Clock"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import * as Scope from "effect/Scope"
+import * as Semaphore from "effect/Semaphore"
+import * as String from "effect/String"
 import * as Dashboard from "../src/Dashboard.js"
 import * as OriginPolicy from "../src/OriginPolicy.js"
 import { open } from "./Database.js"

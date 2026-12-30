@@ -1,6 +1,10 @@
 import { expect, it } from "@effect/vitest"
-import { Boolean, Duration, Effect, Layer, Schema } from "effect"
-import { TestClock } from "effect/testing"
+import * as Boolean from "effect/Boolean"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
+import * as TestClock from "effect/testing/TestClock"
 import { Job, Jobs, Retry } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"
 

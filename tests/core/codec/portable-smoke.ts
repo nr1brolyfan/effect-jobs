@@ -1,6 +1,9 @@
-import { Console, Effect, Layer, Schema } from "effect"
 import { Job, Jobs, Payload } from "effect-jobs"
 import * as TestJobs from "effect-jobs/testing"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
 // Exercise the installed package through its portable entry points.
 // Run after build: node tests/core/codec/portable-smoke.ts
 //                  bun tests/core/codec/portable-smoke.ts

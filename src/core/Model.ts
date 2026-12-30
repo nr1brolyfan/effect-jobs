@@ -1,4 +1,5 @@
-import { Data, Schema } from "effect"
+import * as Data from "effect/Data"
+import * as Schema from "effect/Schema"
 import * as Policy from "./Policy.js"
 import { type Schedule, Timestamp } from "./Time.js"
 

@@ -1,4 +1,8 @@
-import { Array, Boolean, Match, Option, String as Str } from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Str from "effect/String"
 export const initialLimits = { capacity: 3, limit: 8, workers: 1 }
 export type Limits = typeof initialLimits
 

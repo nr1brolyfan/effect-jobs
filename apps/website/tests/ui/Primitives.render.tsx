@@ -1,5 +1,7 @@
 import "../../../playground/src/styles/Jobs.css"
-import { Boolean, Option, Predicate } from "effect"
+import * as Boolean from "effect/Boolean"
+import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import { useRef, useState } from "react"
 // Synthetic component fixture; no API, identity, or private data.
 import { createRoot } from "react-dom/client"

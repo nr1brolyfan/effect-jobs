@@ -1,4 +1,4 @@
-import { Array } from "effect"
+import * as Array from "effect/Array"
 import { expect, test } from "vitest"
 import { scope } from "../../scripts/CiScope.js"
 

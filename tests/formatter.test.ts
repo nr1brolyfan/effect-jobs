@@ -2,7 +2,8 @@ import { spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempDisposableSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { Array, String } from "effect"
+import * as Array from "effect/Array"
+import * as String from "effect/String"
 import { expect, it } from "vitest"
 
 const root = fileURLToPath(new URL("../", import.meta.url))

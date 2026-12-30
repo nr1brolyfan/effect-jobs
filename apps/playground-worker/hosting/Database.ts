@@ -1,8 +1,12 @@
 import * as BunDb from "@effect/sql-sqlite-bun/SqliteClient"
 import * as Db from "drizzle-orm/effect-sqlite-bun"
-import { Boolean, Option, Effect, Layer, type Scope } from "effect"
 import { Jobs } from "effect-jobs"
 import * as Sqlite from "effect-jobs/sqlite"
+import * as Boolean from "effect/Boolean"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import type * as Scope from "effect/Scope"
 import { migrate } from "../src/persistence/Setup.js"
 import { demoWorker, privateWorker, seed, services } from "../src/Storefront.js"
 

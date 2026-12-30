@@ -1,4 +1,11 @@
-import { Boolean, Option, Data, Duration, Effect, Pipeable, Random, Schema } from "effect"
+import * as Boolean from "effect/Boolean"
+import * as Data from "effect/Data"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Pipeable from "effect/Pipeable"
+import * as Random from "effect/Random"
+import * as Schema from "effect/Schema"
 import { Invalid } from "./Errors.js"
 import * as Time from "./Time.js"
 

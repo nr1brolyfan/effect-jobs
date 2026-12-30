@@ -1,8 +1,11 @@
 import { integer, pgTable, text } from "drizzle-orm/pg-core"
 import * as Pg from "drizzle-orm/postgres/effect"
-import { Context, Data, Effect, Layer } from "effect"
 import { Job, Jobs } from "effect-jobs"
 import * as Postgres from "effect-jobs/postgres"
+import * as Context from "effect/Context"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 // #region setupImport
 import { Confirm } from "./shared/jobs/orders.js"
 // #endregion setupImport

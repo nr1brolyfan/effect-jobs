@@ -1,7 +1,13 @@
 /**
  * Encodes and validates bounded canonical payloads and protected semantic projections.
  */
-import { Boolean, Cause, Effect, Match, Result, Schema, SchemaAST } from "effect"
+import * as Boolean from "effect/Boolean"
+import * as Cause from "effect/Cause"
+import * as Effect from "effect/Effect"
+import * as Match from "effect/Match"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import * as SchemaAST from "effect/SchemaAST"
 import {
   JobPayloadCodecError,
   jobPayloadFormatVersion,

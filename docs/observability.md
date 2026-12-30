@@ -84,7 +84,7 @@ Grant `Jobs.Admin` only to a caller authorized for the whole namespace.
 Schedule one reporter per namespace and metric registry at the host boundary:
 
 ```ts
-import { Effect } from "effect"
+import * as Effect from "effect/Effect"
 import { Jobs } from "effect-jobs"
 
 const sample = Effect.flatMap(Jobs.Admin, (admin) =>

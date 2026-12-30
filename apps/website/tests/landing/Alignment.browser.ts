@@ -8,20 +8,18 @@ import { expect, type Locator } from "@playwright/test"
 // DOCS_ALIGNMENT_EVIDENCE_DIRECTORY redirects reports only, never served inputs.
 // Use Vitest’s standalone Chai assertions: the Vitest runner conflicts with Playwright’s matcher registry.
 import { assert } from "chai"
-import {
-  Array as A,
-  Boolean as B,
-  Cause,
-  Config,
-  Console,
-  Effect,
-  Exit,
-  MutableList,
-  Option,
-  Ref,
-  Schema,
-  String as Str
-} from "effect"
+import * as A from "effect/Array"
+import * as B from "effect/Boolean"
+import * as Cause from "effect/Cause"
+import * as Config from "effect/Config"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as MutableList from "effect/MutableList"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import * as Str from "effect/String"
 import * as Browser from "./Browser.ts"
 import * as Preservation from "./Preservation.ts"
 import * as SharedStyles from "./SharedStyles.ts"

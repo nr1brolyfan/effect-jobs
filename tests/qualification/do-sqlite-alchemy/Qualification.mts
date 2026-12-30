@@ -3,7 +3,16 @@ import { existsSync, readdirSync } from "node:fs"
 import { createConnection } from "node:net"
 import { join } from "node:path"
 import { assert } from "chai"
-import { Array, Boolean, Config, Effect, Option, Record, Ref, Schedule, Schema, String } from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Config from "effect/Config"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import * as Ref from "effect/Ref"
+import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
 
 const initialize = Effect.gen(function* () {
   assert.strictEqual(

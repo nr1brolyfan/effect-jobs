@@ -4,21 +4,20 @@ import { join, resolve } from "node:path"
 import { NodeRuntime } from "@effect/platform-node"
 import { chromium, expect } from "@playwright/test"
 import { assert } from "chai"
-import {
-  Array as Arr,
-  Boolean as Bool,
-  Config,
-  Console,
-  Data,
-  Effect,
-  MutableList,
-  Option,
-  Record,
-  Ref,
-  Schema,
-  String
-} from "effect"
-import { FetchHttpClient, HttpClient } from "effect/http"
+import * as Arr from "effect/Array"
+import * as Bool from "effect/Boolean"
+import * as Config from "effect/Config"
+import * as Console from "effect/Console"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import * as HttpClient from "effect/http/HttpClient"
+import * as MutableList from "effect/MutableList"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
 import { extractRegion, addedLines } from "../../src/components/docs/ExtractExample.ts"
 
 // Finite browser qualification of the live, immutable corrected preview.

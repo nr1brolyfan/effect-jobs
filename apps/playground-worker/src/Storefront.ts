@@ -1,7 +1,10 @@
 import type { Scenario } from "@effect-jobs/playground-contracts/Dashboard"
 import { catalog, Charge, Email, Export } from "@effect-jobs/playground-contracts/Jobs"
-import { Array, Effect, Layer, Match } from "effect"
 import { Job, Jobs, Retry, Trigger } from "effect-jobs"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Match from "effect/Match"
 
 const retention = { success: "10 minutes", failure: "10 minutes" } as const
 

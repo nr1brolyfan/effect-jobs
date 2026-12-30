@@ -1,15 +1,13 @@
-import {
-  Array,
-  Boolean,
-  MutableRef,
-  Predicate,
-  Cause,
-  Context,
-  Effect,
-  Option,
-  Semaphore,
-  Supervisor
-} from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Cause from "effect/Cause"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as MutableRef from "effect/MutableRef"
+import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
+import * as Semaphore from "effect/Semaphore"
+import * as Supervisor from "effect/Supervisor"
 import { TransactionRequired, StorageError } from "../core/Errors.js"
 import { Rollback, type Mode, type OperationError, type Service as Store } from "../core/Store.js"
 

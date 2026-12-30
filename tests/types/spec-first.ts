@@ -1,4 +1,7 @@
-import { Context, Effect, Layer, Schema } from "effect"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
 import { Job, Jobs, Retry, Trigger } from "../../src/index.js"
 import type { Run } from "../../src/index.js"
 import * as WorkflowJob from "../../src/WorkflowJob.js"

@@ -13,6 +13,7 @@
     "plugins": [
       {
         "name": "@effect/language-service",
+        "namespaceImportPackages": ["effect"],
         "overrides": [
           {
             "include": ["**/tests/**/*.ts", "**/tests/**/*.tsx"],

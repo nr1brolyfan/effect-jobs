@@ -5,9 +5,14 @@ import {
   type Snapshot
 } from "@effect-jobs/playground-contracts/Dashboard"
 import { eq } from "drizzle-orm"
-import { Array, Effect, Match, Option, Schema, Stream } from "effect"
 import { Jobs, Run } from "effect-jobs"
 import type * as Sqlite from "effect-jobs/sqlite"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 import { launches } from "./persistence/Setup.js"
 import { submit } from "./Storefront.js"
 

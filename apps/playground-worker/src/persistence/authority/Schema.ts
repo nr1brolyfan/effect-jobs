@@ -1,4 +1,4 @@
-import { Boolean } from "effect"
+import * as Boolean from "effect/Boolean"
 
 // App-owned DDL proposal. The serial migration owner invokes this explicitly.
 // No lifecycle writes, migrations or pools start on import.

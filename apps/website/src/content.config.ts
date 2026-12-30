@@ -2,7 +2,7 @@
 import { docsLoader, i18nLoader } from "@astrojs/starlight/loaders"
 import { docsSchema, i18nSchema } from "@astrojs/starlight/schema"
 import { defineCollection } from "astro:content"
-import { String } from "effect"
+import * as String from "effect/String"
 
 export const collections = {
   i18n: defineCollection({ loader: i18nLoader(), schema: i18nSchema() }),

@@ -1,5 +1,5 @@
 import * as Pg from "drizzle-orm/postgres/effect"
-import { Effect } from "effect"
+import * as Effect from "effect/Effect"
 import { orders } from "./Database.js"
 
 // #region request

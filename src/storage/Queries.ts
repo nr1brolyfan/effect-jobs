@@ -1,4 +1,7 @@
-import { Array, Clock, Effect, Schema } from "effect"
+import * as Array from "effect/Array"
+import * as Clock from "effect/Clock"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 import type { Sample } from "../core/Diagnostics.js"
 import { StorageError } from "../core/Errors.js"
 import * as Model from "../core/Model.js"

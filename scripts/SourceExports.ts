@@ -1,4 +1,9 @@
-import { Array, Boolean, Record, Result, Schema, String } from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Record from "effect/Record"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
 import { assert } from "vitest"
 
 export interface PublicModule {

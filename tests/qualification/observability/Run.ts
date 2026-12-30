@@ -9,7 +9,15 @@ import {
   writeFileSync
 } from "node:fs"
 import { resolve } from "node:path"
-import { Array, Boolean, Config, Console, Effect, Exit, Option, Ref, Schema } from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Config from "effect/Config"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
 import { assert } from "vitest"
 
 const base = resolve(".toolchain/observability")

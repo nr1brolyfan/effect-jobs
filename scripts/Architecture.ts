@@ -1,7 +1,14 @@
 import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { posix } from "node:path"
-import { Array, Boolean, Match, Option, Record, Result, Schema, String } from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Record from "effect/Record"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
 import * as ts from "typescript/unstable/ast"
 import { assert } from "vitest"
 import manifest from "../package.json" with { type: "json" }
@@ -60,8 +67,13 @@ const moduleLayer = Match.type<string>().pipe(
 const classify = (file: string): Layer => moduleLayer(String.slice(file, "src/".length))
 
 const peers: Partial<Record<Layer, ReadonlyArray<string>>> = {
-  cli: ["effect/cli"],
-  workflow: ["effect/workflow"],
+  cli: ["effect/cli/Argument", "effect/cli/Command", "effect/cli/Flag"],
+  workflow: [
+    "effect/workflow/Activity",
+    "effect/workflow/DurableDeferred",
+    "effect/workflow/Workflow",
+    "effect/workflow/WorkflowEngine"
+  ],
   connection: ["effect/sql/SqlClient", "effect/sql/SqlError"],
   drizzle: ["drizzle-orm", "effect/sql/SqlError"],
   postgres: ["drizzle-orm", "drizzle-orm/pg-core", "drizzle-orm/postgres/effect"],
@@ -80,7 +92,9 @@ const checkLibrary = (file: string, from: Layer, specifier: string, sources: Rea
   Boolean.match(String.startsWith(specifier, "."), {
     onFalse: () =>
       assert(
-        specifier === "effect" || Array.contains(peers[from] ?? [], specifier),
+        specifier === "effect" ||
+          /^effect\/[A-Z]\w*$/.test(specifier) ||
+          Array.contains(peers[from] ?? [], specifier),
         `Forbidden dependency: ${edge}`
       ),
     onTrue: () => {

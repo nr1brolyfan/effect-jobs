@@ -1,4 +1,6 @@
-import { Boolean as Bool, MutableRef, Option } from "effect"
+import * as Bool from "effect/Boolean"
+import * as MutableRef from "effect/MutableRef"
+import * as Option from "effect/Option"
 
 // Browser lifecycle FFI only. React/Atom owns playback, selection and rendering.
 // Native disconnection also covers owners moving an island without unmounting React.

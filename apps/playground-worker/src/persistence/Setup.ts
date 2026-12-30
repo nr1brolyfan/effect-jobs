@@ -1,7 +1,7 @@
 import { eq, sql, type SQL } from "drizzle-orm"
 import { sqliteTable, text } from "drizzle-orm/sqlite-core"
-import { Effect } from "effect"
 import * as Sqlite from "effect-jobs/sqlite"
+import * as Effect from "effect/Effect"
 
 const versions = sqliteTable("playground_versions", { id: text().primaryKey() })
 export const launches = sqliteTable("playground_launches", {

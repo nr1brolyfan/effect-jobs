@@ -1,5 +1,9 @@
 import { expect, it } from "@effect/vitest"
-import { Array as Arr, Duration, Effect, Random, Schema } from "effect"
+import * as Arr from "effect/Array"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Random from "effect/Random"
+import * as Schema from "effect/Schema"
 import { Retry } from "../../src/index.js"
 
 const failure = {

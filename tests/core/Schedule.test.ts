@@ -1,5 +1,7 @@
 import { expect, it } from "@effect/vitest"
-import { Boolean, Effect, Schema } from "effect"
+import * as Boolean from "effect/Boolean"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 import * as Operation from "../../src/core/Operation.js"
 import * as Schedule from "../../src/core/Schedule.js"
 import * as Time from "../../src/core/Time.js"

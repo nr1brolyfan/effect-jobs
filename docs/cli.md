@@ -6,8 +6,8 @@ grants administrative access to the **whole namespace**. A queue filter or run
 ID cannot restrict that access.
 
 ```ts
-import { Effect } from "effect"
-import { Command } from "effect/cli"
+import * as Effect from "effect/Effect"
+import * as Command from "effect/cli/Command"
 import { Jobs } from "effect-jobs"
 import * as Cli from "effect-jobs/cli"
 import { authorizeOperator } from "./auth.js"

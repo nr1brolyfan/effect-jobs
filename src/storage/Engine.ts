@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import * as Effect from "effect/Effect"
 import type { Service } from "../core/Store.js"
 import * as Claims from "./Claims.js"
 import * as Commands from "./Commands.js"

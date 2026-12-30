@@ -1,7 +1,11 @@
 import { execFileSync } from "node:child_process"
 import * as fs from "node:fs"
 import { join, resolve } from "node:path"
-import { Array, Effect, Record, Schema, String } from "effect"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as Record from "effect/Record"
+import * as Schema from "effect/Schema"
+import * as String from "effect/String"
 import { assert } from "vitest"
 import manifest from "../../package.json" with { type: "json" }
 

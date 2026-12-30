@@ -1,4 +1,7 @@
-import { Array, Boolean, Option, SchemaAST } from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Option from "effect/Option"
+import * as SchemaAST from "effect/SchemaAST"
 
 // The terminal transformation identifies the helper, but only its registered
 // chain may cross the protected boundary. Earlier links belong to the domain codec.

@@ -1,4 +1,5 @@
-import { Array, Record } from "effect"
+import * as Array from "effect/Array"
+import * as Record from "effect/Record"
 import { describe, expect, it } from "vitest"
 import repository from "../../package.json" with { type: "json" }
 import { publicModules } from "../../scripts/SourceExports.ts"

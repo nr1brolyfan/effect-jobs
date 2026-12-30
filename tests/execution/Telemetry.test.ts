@@ -1,27 +1,25 @@
 import { inspect } from "node:util"
 import { assert, expect, it } from "@effect/vitest"
-import {
-  Array,
-  Boolean,
-  Cause,
-  Clock,
-  Effect,
-  Exit,
-  Layer,
-  Logger,
-  Match,
-  Metric,
-  MutableRef,
-  Option,
-  References,
-  Schema,
-  SchemaGetter,
-  Scope,
-  Stream,
-  String,
-  Tracer
-} from "effect"
-import { TestClock } from "effect/testing"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Cause from "effect/Cause"
+import * as Clock from "effect/Clock"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
+import * as Match from "effect/Match"
+import * as Metric from "effect/Metric"
+import * as MutableRef from "effect/MutableRef"
+import * as Option from "effect/Option"
+import * as References from "effect/References"
+import * as Schema from "effect/Schema"
+import * as SchemaGetter from "effect/SchemaGetter"
+import * as Scope from "effect/Scope"
+import * as Stream from "effect/Stream"
+import * as String from "effect/String"
+import * as TestClock from "effect/testing/TestClock"
+import * as Tracer from "effect/Tracer"
 import * as Telemetry from "../../src/core/Telemetry.js"
 import { Job, Jobs, Retry } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"

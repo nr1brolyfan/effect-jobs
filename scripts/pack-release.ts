@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process"
 import * as fs from "node:fs"
 import { join, resolve } from "node:path"
-import { Config, Console, Effect } from "effect"
+import * as Config from "effect/Config"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
 import { assert } from "vitest"
 import manifest from "../package.json" with { type: "json" }
 import { checkManifest, encodeJson, filename, hashes, root } from "./Release.ts"

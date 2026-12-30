@@ -5,18 +5,16 @@ import { NodeRuntime } from "@effect/platform-node"
 import { expect, type Locator } from "@playwright/test"
 // Browser/HTTP/filesystem automation is a test-owned foreign-function boundary.
 import { assert } from "chai"
-import {
-  Array as Arr,
-  Cause,
-  Config,
-  Console,
-  Effect,
-  MutableList,
-  Option,
-  Ref,
-  Schema,
-  String as Str
-} from "effect"
+import * as Arr from "effect/Array"
+import * as Cause from "effect/Cause"
+import * as Config from "effect/Config"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
+import * as MutableList from "effect/MutableList"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import * as Str from "effect/String"
 import { auditAccessibility } from "../modernization/Axe.ts"
 import * as Browser from "./Browser.ts"
 

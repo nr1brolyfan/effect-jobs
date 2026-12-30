@@ -1,7 +1,12 @@
 import { readFile } from "node:fs/promises"
 import { it } from "@effect/vitest"
-import { Array, Boolean, Console, Effect, Number as Num, String } from "effect"
 import { Run } from "effect-jobs"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
+import * as Num from "effect/Number"
+import * as String from "effect/String"
 import { assert } from "vitest"
 
 const loadColor = Effect.gen(function* () {

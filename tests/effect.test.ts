@@ -1,5 +1,10 @@
 import { expect, it } from "@effect/vitest"
-import { Array, Context, Effect, Layer, Ref, Schema } from "effect"
+import * as Array from "effect/Array"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
 
 it.effect("provides an Effect 4 service through a Layer", () =>
   Effect.gen(function* () {

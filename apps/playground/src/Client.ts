@@ -1,5 +1,5 @@
 import "./styles/Jobs.css"
-import { Option } from "effect"
+import * as Option from "effect/Option"
 import { createElement } from "react"
 import { createRoot } from "react-dom/client"
 import { Dashboard } from "./features/jobs/Dashboard.js"

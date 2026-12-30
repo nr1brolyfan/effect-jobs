@@ -26,6 +26,7 @@
     "plugins": [
       {
         "name": "@effect/language-service",
+        "namespaceImportPackages": ["effect"],
         "allowedUnstableApis": [
           "effect/http/HttpServerRequest#HttpServerRequest",
           "effect/http/HttpServerRequest#fromWeb",

@@ -1,4 +1,7 @@
-import { Array, Boolean, MutableRef, Option } from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as MutableRef from "effect/MutableRef"
+import * as Option from "effect/Option"
 import { useEffect, useRef, type RefObject } from "react"
 import { required } from "../illustrations/Required.js"
 import type { Variant } from "./VisualState.js"

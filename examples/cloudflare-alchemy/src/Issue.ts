@@ -1,5 +1,13 @@
-import { Boolean, Cause, Effect, Exit, Match, MutableRef, References, type Scope } from "effect"
-import { HttpServerRequest, HttpServerResponse } from "effect/http"
+import * as Boolean from "effect/Boolean"
+import * as Cause from "effect/Cause"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import * as Match from "effect/Match"
+import * as MutableRef from "effect/MutableRef"
+import * as References from "effect/References"
+import type * as Scope from "effect/Scope"
 import type { CommitKnowledge } from "./Billing.js"
 import {
   admitDevelopment,

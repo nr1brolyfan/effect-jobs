@@ -3,7 +3,11 @@ import { readFile, readdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { AstroIntegration } from "astro"
-import { Array, Boolean, Data, Effect, String } from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as String from "effect/String"
 
 class SharedStylesheetError extends Data.TaggedError("SharedStylesheetError") {
   override readonly message = "Expected one shared StyleX extraction stylesheet"

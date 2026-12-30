@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm"
 import * as Pg from "drizzle-orm/postgres/effect"
-import { Effect, Schedule } from "effect"
+import * as Effect from "effect/Effect"
+import * as Schedule from "effect/Schedule"
 import * as Postgres from "../../src/Postgres.js"
 import * as Database from "../runtime/Database.js"
 

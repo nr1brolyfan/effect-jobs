@@ -1,4 +1,4 @@
-import { Data } from "effect"
+import * as Data from "effect/Data"
 
 /** Configuration and input diagnostics never include the supplied value. */
 export class Invalid extends Data.TaggedError("Invalid")<{ readonly field: string }> {}

@@ -1,5 +1,7 @@
-import { Effect, Option, Stream } from "effect"
 import { Jobs } from "effect-jobs"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Stream from "effect/Stream"
 
 // #region actions
 type Cancellation = Jobs.Audit & { readonly revision: number }

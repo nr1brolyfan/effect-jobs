@@ -1,4 +1,6 @@
-import { Effect, Option, Schema } from "effect"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 import { canonicalText } from "../internal/codec/CanonicalJson.js"
 import { prepareProjection } from "../internal/codec/ProtectedProjection.js"
 import { decodeJobPayload, encodeJobPayload } from "../JobPayloadCodec.js"

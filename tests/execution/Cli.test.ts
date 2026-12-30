@@ -1,21 +1,20 @@
 import { expect, it } from "@effect/vitest"
-import {
-  Array,
-  Boolean,
-  Effect,
-  FileSystem,
-  Layer,
-  Option,
-  Path,
-  Ref,
-  Schema,
-  Stdio,
-  String as Str,
-  pipe
-} from "effect"
-import { Command } from "effect/cli"
-import { ChildProcessSpawner } from "effect/process"
-import { TestConsole, TestTerminal } from "effect/testing"
+import { pipe } from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Command from "effect/cli/Command"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Path from "effect/Path"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import * as Stdio from "effect/Stdio"
+import * as Str from "effect/String"
+import * as TestConsole from "effect/testing/TestConsole"
+import * as TestTerminal from "effect/testing/TestTerminal"
 import * as Cli from "../../src/Cli.js"
 import { Job, Jobs, Trigger } from "../../src/index.js"
 import * as TestJobs from "../../src/TestJobs.js"

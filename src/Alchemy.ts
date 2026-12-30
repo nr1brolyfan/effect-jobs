@@ -1,21 +1,19 @@
 /** Install in the per-instance Effect of an Alchemy SQLite Durable Object. */
 import * as Alchemy from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import {
-  Boolean,
-  Option,
-  Number,
-  Ref,
-  Cause,
-  Clock,
-  Context,
-  Duration,
-  Effect,
-  Layer,
-  Schema,
-  type Scope,
-  Semaphore
-} from "effect"
+import * as Boolean from "effect/Boolean"
+import * as Cause from "effect/Cause"
+import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
+import * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Number from "effect/Number"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import type * as Scope from "effect/Scope"
+import * as Semaphore from "effect/Semaphore"
 import type { Cleanup } from "./core/Cleanup.js"
 import { Invalid, StorageError } from "./core/Errors.js"
 import * as Policy from "./core/Policy.js"

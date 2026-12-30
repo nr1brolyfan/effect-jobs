@@ -1,20 +1,18 @@
 /**
  * Marks already-protected payload subtrees for semantic comparison; performs no encryption.
  */
-import {
-  Array,
-  Boolean,
-  Cause,
-  Data,
-  Effect,
-  Iterable,
-  Match,
-  Option,
-  Schema,
-  SchemaAST,
-  SchemaGetter,
-  SchemaIssue
-} from "effect"
+import * as Array from "effect/Array"
+import * as Boolean from "effect/Boolean"
+import * as Cause from "effect/Cause"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as Iterable from "effect/Iterable"
+import * as Match from "effect/Match"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import * as SchemaAST from "effect/SchemaAST"
+import * as SchemaGetter from "effect/SchemaGetter"
+import * as SchemaIssue from "effect/SchemaIssue"
 import { encryptionBoundary, registerEncryption } from "./internal/codec/EncryptedBoundary.js"
 
 /**
@@ -26,7 +24,7 @@ import { encryptionBoundary, registerEncryption } from "./internal/codec/Encrypt
  *
  * @example
  * ```ts
- * import { Schema } from "effect"
+ * import * as Schema from "effect/Schema"
  * import { Payload } from "effect-jobs"
  *
  * // Supply actual app-sealed envelopes and keyed fingerprints when producing jobs.

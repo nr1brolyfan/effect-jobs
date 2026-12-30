@@ -53,6 +53,9 @@ scripts, applications and examples:
   `Queries.now`. Use `TestClock` to exercise the same time boundaries on all stores.
   Prefer `Config`, `Console`, `HttpClient` and `Schema.fromJsonString`
   with effectful encoders and decoders for external data.
+- Import Effect modules by namespace, e.g. `import * as Effect from "effect/Effect"`.
+  The language service setting `namespaceImportPackages: ["effect"]` selects
+  the package for the `effecttsgo/prefer-namespace-import` lint rule.
 
 Run `node_modules/.bin/effect-tsgo vp lint --deny-warnings path/to/file.ts`
 to check an individual file. Both `bun run lint` and `bun run playground:lint`

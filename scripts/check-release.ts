@@ -1,7 +1,11 @@
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { Array, Console, Effect, Option, String } from "effect"
+import * as Array from "effect/Array"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as String from "effect/String"
 import { assert } from "vitest"
 import manifest from "../package.json" with { type: "json" }
 import { checkGraph } from "./release-imports.ts"

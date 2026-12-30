@@ -3,20 +3,18 @@ import { resolve } from "node:path"
 import { NodeRuntime } from "@effect/platform-node"
 import { expect, type BrowserContext, type Page, type Locator } from "@playwright/test"
 import { assert } from "chai"
-import {
-  Array as Arr,
-  Cause,
-  Config,
-  Console,
-  Effect,
-  Exit,
-  Match,
-  MutableRef,
-  Option,
-  Ref,
-  Schema,
-  String as Str
-} from "effect"
+import * as Arr from "effect/Array"
+import * as Cause from "effect/Cause"
+import * as Config from "effect/Config"
+import * as Console from "effect/Console"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Match from "effect/Match"
+import * as MutableRef from "effect/MutableRef"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
+import * as Schema from "effect/Schema"
+import * as Str from "effect/String"
 import * as Browser from "./Browser.ts"
 
 declare global {

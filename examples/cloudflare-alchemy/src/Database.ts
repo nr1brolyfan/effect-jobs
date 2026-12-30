@@ -1,5 +1,12 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Boolean, Config, Context, Data, Effect, Layer, Redacted, String } from "effect"
+import * as Boolean from "effect/Boolean"
+import * as Config from "effect/Config"
+import * as Context from "effect/Context"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Redacted from "effect/Redacted"
+import * as String from "effect/String"
 
 class DatabaseConfigurationError extends Data.TaggedError("DatabaseConfigurationError")<{}> {}
 

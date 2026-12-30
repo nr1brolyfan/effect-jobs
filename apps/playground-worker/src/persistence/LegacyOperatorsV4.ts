@@ -1,4 +1,4 @@
-import { String } from "effect"
+import * as String from "effect/String"
 import { relations } from "./authority/Schema.js"
 
 // Frozen v4 SQL; never regenerate historical checksums.

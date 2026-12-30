@@ -92,9 +92,15 @@ it("rejects a floating Effect through type-aware Oxlint", () => {
   expect(result.output).toContain("effecttsgo(floating-effect)")
 }, 30_000)
 
+it("rejects named Effect module imports through type-aware Oxlint", () => {
+  const result = probe('import { Effect } from "effect"\nexport const program = Effect.void\n', "oxlint")
+  expect(result.status).not.toBe(0)
+  expect(result.output).toContain("effecttsgo(prefer-namespace-import)")
+}, 30_000)
+
 it("accepts a properly yielded Effect through type-aware Oxlint", () => {
   const result = probe(
-    'import { Effect } from "effect"\nexport const program = Effect.gen(function* () { return yield* Effect.succeed(1) })\n',
+    'import * as Effect from "effect/Effect"\nexport const program = Effect.gen(function* () { return yield* Effect.succeed(1) })\n',
     "oxlint"
   )
 
@@ -287,7 +293,12 @@ it("checks Effect APIs in generators and standalone code", () => {
 
 it("allows Effect methods, primitive labels and one explained exception", () => {
   const result = probe(
-    `import { Array as A, Effect, Fiber, Order, Schema, String as Str } from "effect"
+    `import * as A from "effect/Array"
+     import * as Effect from "effect/Effect"
+     import * as Fiber from "effect/Fiber"
+     import * as Order from "effect/Order"
+     import * as Schema from "effect/Schema"
+     import * as Str from "effect/String"
      export const ordered = A.sort([2, 1], Order.Number)
      export const host = (api: { getUnsafe: () => string }) => api.getUnsafe()
      export const prefix = Str.slice("abc", 0, 1)

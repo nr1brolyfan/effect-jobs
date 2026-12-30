@@ -1,5 +1,7 @@
 import { NodeRuntime } from "@effect/platform-node"
-import { Effect, Array, String } from "effect"
+import * as Array from "effect/Array"
+import * as Effect from "effect/Effect"
+import * as String from "effect/String"
 import { assert } from "vitest"
 import { guideAssets } from "../modernization/Guide.ts"
 

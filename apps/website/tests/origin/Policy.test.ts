@@ -1,4 +1,5 @@
-import { Array, String } from "effect"
+import * as Array from "effect/Array"
+import * as String from "effect/String"
 import { describe, expect, it } from "vitest"
 import * as OriginPolicy from "../../../playground-worker/src/OriginPolicy.js"
 

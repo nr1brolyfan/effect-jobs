@@ -3,7 +3,7 @@ import { CloudflareEnvironment } from "@alchemy.run/cloudflare/CloudflareEnviron
 import * as Alchemy from "alchemy"
 import { defaultProviderMode } from "alchemy/ProviderMode"
 import { Stage } from "alchemy/Stage"
-import { Effect } from "effect"
+import * as Effect from "effect/Effect"
 import Dashboard from "./edge/Worker.js"
 
 export default Alchemy.Stack(
