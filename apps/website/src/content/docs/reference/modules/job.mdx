@@ -243,22 +243,20 @@ export interface Job<
 Declare a named job with input, success and error schemas.
 
 ```ts title="Type declaration"
-export declare function make<
-  const N extends string,
-  const V extends number = 1,
-  I extends Schema.Top = Schema.Void,
-  S extends Schema.Top = Schema.Void,
-  E extends Schema.Top = Schema.Never
->(
+export declare function make<const N extends string>(
+  name: N
+): Job<N, 1, Schema.Void, Schema.Void, Schema.Never>
+
+export declare function make<const N extends string, const O extends Options | undefined>(
   name: N,
-  options?: {
-    readonly version?: V
-    readonly input?: I
-    readonly success?: S
-    readonly error?: E
-    readonly queue?: string
-  }
-): Job<N, V, I, S, E>
+  options: O & (O extends Options ? Record<Exclude<keyof O, keyof Options>, never> : undefined)
+): Job<
+  N,
+  Field<O, "version", 1>,
+  Field<O, "input", Schema.Void>,
+  Field<O, "success", Schema.Void>,
+  Field<O, "error", Schema.Never>
+>
 ```
 
 ## Prepared

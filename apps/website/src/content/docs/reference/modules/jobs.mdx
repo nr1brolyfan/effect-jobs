@@ -1170,9 +1170,7 @@ Audited parameters for starting a linked successor.
 Exported as `RetryOptions`; declared as `Retry`.
 
 ```ts title="Type declaration"
-export interface Retry extends Change {
-  readonly children?: "failed"
-}
+export interface Retry extends Change, Partial<typeof SelectiveRetry.Type> {}
 ```
 
 ## run

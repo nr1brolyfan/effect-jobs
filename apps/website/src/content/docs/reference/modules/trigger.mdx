@@ -18,10 +18,10 @@ Access controls and next-run lookup for a schedule ID.
 ```ts title="Type declaration"
 export declare const get: (id: string) => {
   id: string
-  pause: Effect.Effect<void, import("./Errors.js").AccessError, Client>
-  resume: Effect.Effect<void, import("./Errors.js").AccessError, Client>
-  remove: Effect.Effect<void, import("./Errors.js").AccessError, Client>
-  nextRun: Effect.Effect<number | null, import("./Errors.js").AccessError, Client>
+  pause: Effect.Effect<void, Invalid | import("./Errors.js").AccessError, Client>
+  resume: Effect.Effect<void, Invalid | import("./Errors.js").AccessError, Client>
+  remove: Effect.Effect<void, Invalid | import("./Errors.js").AccessError, Client>
+  nextRun: Effect.Effect<number | null, Invalid | import("./Errors.js").AccessError, Client>
 }
 ```
 
@@ -94,10 +94,10 @@ export declare const upsert: <J extends Codec.Contract>(
 ) => Effect.Effect<
   {
     id: string
-    pause: Effect.Effect<void, import("./Errors.js").AccessError, Client>
-    resume: Effect.Effect<void, import("./Errors.js").AccessError, Client>
-    remove: Effect.Effect<void, import("./Errors.js").AccessError, Client>
-    nextRun: Effect.Effect<number | null, import("./Errors.js").AccessError, Client>
+    pause: Effect.Effect<void, Invalid | import("./Errors.js").AccessError, Client>
+    resume: Effect.Effect<void, Invalid | import("./Errors.js").AccessError, Client>
+    remove: Effect.Effect<void, Invalid | import("./Errors.js").AccessError, Client>
+    nextRun: Effect.Effect<number | null, Invalid | import("./Errors.js").AccessError, Client>
   },
   Invalid | import("./Store.js").OperationError,
   Client | Exclude<J["input"]["EncodingServices"], import("effect/Tracer").ParentSpan>

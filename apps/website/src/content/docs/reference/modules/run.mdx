@@ -222,9 +222,9 @@ export interface Run<Success, Error, R = never> {
   readonly pause: Effect.Effect<Model.Status, ChangeError, Client>
   readonly resume: Effect.Effect<Model.Status, ChangeError, Client>
   readonly reschedule: (schedule: Time.Schedule) => Effect.Effect<Model.Status, ChangeError, Client>
-  readonly retry: (options?: {
-    readonly children: "failed"
-  }) => Effect.Effect<Run<Success, Error, R>, ChangeError, Client>
+  readonly retry: (
+    options?: typeof SelectiveRetry.Type
+  ) => Effect.Effect<Run<Success, Error, R>, ChangeError, Client>
 }
 ```
 
