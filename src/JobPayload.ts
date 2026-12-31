@@ -3,7 +3,6 @@
  */
 import * as Array from "effect/Array"
 import * as Boolean from "effect/Boolean"
-import * as Cause from "effect/Cause"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Iterable from "effect/Iterable"
@@ -224,22 +223,13 @@ export const encrypted = <S extends Schema.Top, Envelope extends Schema.Codec<un
       "invalid-envelope"
     )
 
-    // No typed provider details are retained in Schema issues. Defects/interruption
-    // remain in the complete Cause; pinned Effect.mapError drops mixed reasons.
+    // Keep typed provider details out of Schema issues.
     const issue = () => new SchemaIssue.Forbidden({ message: "payload encryption failed" })
 
     const result = protectedPayload(envelope).pipe(
       Schema.decodeTo(schema, {
-        decode: SchemaGetter.transformEffect((value) =>
-          open
-            .call(codec, value)
-            .pipe(Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, issue))))
-        ),
-        encode: SchemaGetter.transformEffect((value) =>
-          seal
-            .call(codec, value)
-            .pipe(Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, issue))))
-        )
+        decode: SchemaGetter.transformEffect((value) => open.call(codec, value).pipe(Effect.mapError(issue))),
+        encode: SchemaGetter.transformEffect((value) => seal.call(codec, value).pipe(Effect.mapError(issue)))
       })
     )
 

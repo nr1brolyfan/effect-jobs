@@ -2,7 +2,6 @@
  * Encodes and validates bounded canonical payloads and protected semantic projections.
  */
 import * as Boolean from "effect/Boolean"
-import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Match from "effect/Match"
 import * as Result from "effect/Result"
@@ -19,6 +18,7 @@ import { bytesEqual, canonicalBytes, checkDecodedContainers } from "./internal/c
 import { prepareProjection, project } from "./internal/codec/ProtectedProjection.ts"
 
 const strict = { onExcessProperty: "error" } as const
+const invalidSchema = () => new JobPayloadCodecError({ reason: "invalid-schema" })
 
 const prepareCodecProjection = (schema: Schema.Top) =>
   prepareProjection(schema).pipe(
@@ -57,14 +57,7 @@ export const encodeJobPayload: JobPayloadEncoder = Effect.fnUntraced(function* <
   // Check own marker fields before Schema can rebuild inherited properties.
   yield* project(SchemaAST.toType(schema.ast), payload)
 
-  const encoded = yield* Schema.encodeEffect(
-    schema,
-    strict
-  )(payload).pipe(
-    Effect.catchCause((cause) =>
-      Effect.failCause(Cause.map(cause, () => new JobPayloadCodecError({ reason: "invalid-schema" })))
-    )
-  )
+  const encoded = yield* Schema.encodeEffect(schema, strict)(payload).pipe(Effect.mapError(invalidSchema))
 
   const payloadBytes = yield* canonicalBytes(encoded, maximumJobPayloadBytes, "payload-too-large")
   // Canonicalization can change what wire checks and union selection observe.
@@ -73,11 +66,7 @@ export const encodeJobPayload: JobPayloadEncoder = Effect.fnUntraced(function* <
   yield* Schema.decodeUnknownEffect(
     Schema.make<Schema.Codec<unknown>>(ast),
     strict
-  )(value).pipe(
-    Effect.catchCause((cause) =>
-      Effect.failCause(Cause.map(cause, () => new JobPayloadCodecError({ reason: "invalid-schema" })))
-    )
-  )
+  )(value).pipe(Effect.mapError(invalidSchema))
 
   const projection = yield* project(ast, value, checkedUnions)
 
@@ -195,11 +184,7 @@ export const decodeJobPayload: JobPayloadDecoder = Effect.fnUntraced(function* <
   yield* Schema.decodeUnknownEffect(
     Schema.make<Schema.Codec<unknown>>(ast),
     strict
-  )(value).pipe(
-    Effect.catchCause((cause) =>
-      Effect.failCause(Cause.map(cause, () => new JobPayloadCodecError({ reason: "invalid-schema" })))
-    )
-  )
+  )(value).pipe(Effect.mapError(invalidSchema))
 
   const projection = yield* project(ast, value, checkedUnions)
 
@@ -217,11 +202,7 @@ export const decodeJobPayload: JobPayloadDecoder = Effect.fnUntraced(function* <
   const decoded = yield* Schema.decodeUnknownEffect(
     schema,
     strict
-  )(value).pipe(
-    Effect.catchCause((cause) =>
-      Effect.failCause(Cause.map(cause, () => new JobPayloadCodecError({ reason: "invalid-schema" })))
-    )
-  )
+  )(value).pipe(Effect.mapError(invalidSchema))
 
   yield* checkDecodedContainers(decoded)
 
