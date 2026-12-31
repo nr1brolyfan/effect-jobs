@@ -1,8 +1,10 @@
 import { assert, expect, it } from "@effect/vitest"
 import * as Array from "effect/Array"
 import * as Cause from "effect/Cause"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Number from "effect/Number"
 import * as Ref from "effect/Ref"
@@ -131,6 +133,31 @@ it.effect("retains the original unknown alongside verification failures, defects
 
     expect(Exit.isFailure(died) && Cause.hasDies(died.cause)).toBe(true)
     expect(Exit.hasInterrupts(interrupted)).toBe(true)
+  }).pipe(Effect.provide(layer))
+)
+
+it.effect("retains the unknown commit when another fiber interrupts verification", () =>
+  Effect.gen(function* () {
+    const entered = yield* Deferred.make<void>()
+
+    const operation = Work.submit().pipe(
+      Jobs.transaction({
+        verify: () => Effect.andThen(Deferred.succeed(entered, undefined), Effect.never)
+      }),
+      loseResponse()
+    )
+
+    const fiber = yield* Effect.forkChild(operation)
+    yield* Deferred.await(entered)
+    yield* Fiber.interrupt(fiber)
+    const exit = yield* Fiber.await(fiber)
+
+    assert(Exit.isFailure(exit))
+    expect(Cause.hasInterrupts(exit.cause)).toBe(true)
+
+    expect(
+      Array.some(exit.cause.reasons, (reason) => Cause.isFailReason(reason) && reason.error === lost)
+    ).toBe(true)
   }).pipe(Effect.provide(layer))
 )
 

@@ -17,6 +17,8 @@ The SQL default requires joined submission. A bare Drizzle transaction alone is 
 
 Run nested `Jobs.transaction` calls sequentially. Join any child fibers first. A savepoint covers the whole connection, so rolling it back can undo a sibling's database writes. If the nested call runs in a child fiber or overlaps a live sibling, a rollback also aborts the enclosing jobs transaction. Keep the inherited Effect supervisor in place. Avoid concurrent Drizzle savepoints on the same connection.
 
+If a child must share the transaction, use `Jobs.transaction(Effect.scoped(body))`. Inside `body`, start the child with `Effect.forkScoped(work)` and await `Fiber.join(child)`. If the join is interrupted, the inner scope stops the child before transaction cleanup waits for it. `forkChild` can keep running until the parent fiber exits.
+
 ## Interpret the outer result
 
 <div className="ej-outcome-list">
@@ -48,6 +50,8 @@ Use `body.pipe(Jobs.transaction({ verify: (run) => run.exists }))` when the body
 Only the outer transaction can use `verify`. A normal commit skips the check. After a lost commit reply, the callback reads fresh evidence outside the original transaction. Returning `true` recovers the body value. Returning `false` leaves the outcome unknown. A failed read preserves both errors. Keep the evidence until reconciliation is complete.
 
 Use `Jobs.isTransientError` to limit retries of the verification read. A transient connection failure can accompany a successful commit, so avoid replaying the business writes on that signal alone.
+
+Synchronous logger and tracer defects propagate. A logger can throw after commit. Check the original order and run before repeating a write.
 
 ## Try replay
 

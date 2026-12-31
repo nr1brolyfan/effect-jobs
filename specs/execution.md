@@ -67,6 +67,25 @@ the inherited Effect supervisor in place and never run an independent Drizzle
 savepoint concurrently with work on the same connection. `Jobs.transaction`
 cannot guard work outside its scope, including a surrounding `db.transaction`.
 
+When a child must share the transaction, give it a scope **inside** the
+transaction and join it there:
+
+```ts
+const body = Effect.gen(function* () {
+  const child = yield* Effect.forkScoped(work)
+  return yield* Fiber.join(child)
+})
+
+yield* Jobs.transaction(Effect.scoped(body))
+```
+
+`forkChild` attaches to the parent fiber, which can outlive the transaction.
+Interruption can end a `join` while the child still holds the transaction's
+permit. Closing the inner scope interrupts scoped children and waits for
+their cleanup before the owner waits for that permit. Bound any external
+I/O and cleanup. The owner rejects captured contexts once the body closes,
+even while the driver is still preparing to commit.
+
 The adapter checks the current transaction level by reference, verifies that
 it is still active, and rejects mixed PostgreSQL, Bun SQLite and DO SQLite
 transaction scopes. Those checks rely on the pinned Effect driver's transaction
@@ -270,6 +289,8 @@ Job queries and transaction control disable driver spans that would expose
 raw exits. Application SQL, schema services, providers, the workflow engine
 and exporters retain their own telemetry policies. Configure redaction and
 bounded export outside job execution. Synchronous sink defects propagate.
+An exception while reporting a completed transaction can surface after
+commit. Check durable evidence before repeating a write after a defect.
 
 ### Queue diagnostics
 
@@ -365,9 +386,15 @@ change feed. `events(id, after?)` reads up to the revision at subscription.
 deferred. Keep the workflow name, its idempotency key, the step, the job
 version and the codecs stable during replay. Give each logical operation its
 own step, including loop iterations. The activity derives the submission key
-from its execution and step. If the commit response is lost, it checks the
-provisional ID and exact deferred token on a fresh transaction. It reports
-`SubmissionFailed` if that outcome cannot be established.
+from its execution and step. Run the activity outside any existing transaction.
+It uses the [outer commit verifier](#verifying-an-uncertain-commit) only after
+a successful submission and a single unknown commit failure. A fresh read
+must match the provisional run ID and exact deferred token. A replay can
+confirm an existing pin because registration is the activity's only write.
+This evidence cannot confirm unrelated application writes. A missing or
+mismatched pin leaves the submission unconfirmed (`SubmissionFailed`).
+Mixed interruptions reach Effect Workflow's activity retry policy with the
+same submission key and token.
 
 `Activity.retry` around `execute` reuses the first submission journal entry
 and deferred outcome, even after cleanup. Configure handler retries to make

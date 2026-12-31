@@ -49,7 +49,7 @@ Actionable unsupported schema configuration, without domain values.
 ```ts title="Type declaration"
 declare const InvalidEncryptedSchema_base: new <A extends Record<string, any> = {}>(
   args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
-) => Cause.YieldableError & {
+) => import("effect/Cause").YieldableError & {
   readonly _tag: "InvalidEncryptedSchema"
 } & Readonly<A>
 
@@ -65,7 +65,7 @@ Bounded codec failure. Provider details, plaintext and keys must stay private.
 ```ts title="Type declaration"
 declare const JobEncryptionError_base: new <A extends Record<string, any> = {}>(
   args: import("effect/Types").VoidIfEmpty<{ readonly [P in keyof A as P extends "_tag" ? never : P]: A[P] }>
-) => Cause.YieldableError & {
+) => import("effect/Cause").YieldableError & {
   readonly _tag: "JobEncryptionError"
 } & Readonly<A>
 

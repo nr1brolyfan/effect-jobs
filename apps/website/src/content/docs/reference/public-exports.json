@@ -680,7 +680,7 @@
   {
     "subpath": "effect-jobs",
     "filename": "src/JobPayload.ts",
-    "sha256": "b23a112ad18ffb62b549d2c91b11dbabb330216981d346b710452be597bcb78c",
+    "sha256": "2eda85693f8c5d183dbf99079ac7e5374728a5f082c0bc186342fdc8f14bd8c3",
     "symbols": [
       {
         "name": "encrypted",
@@ -810,7 +810,7 @@
   {
     "subpath": "effect-jobs/workflow",
     "filename": "src/WorkflowJob.ts",
-    "sha256": "23f3a1c3ce23eef3838fbcc74ffdab2ea543ee1966d66031367c06a6a60e329b",
+    "sha256": "8329df2c578e8e0124e51e8c8a472e792969001490d0fc747de9be20c62bfe06",
     "symbols": [
       {
         "name": "dispatch",

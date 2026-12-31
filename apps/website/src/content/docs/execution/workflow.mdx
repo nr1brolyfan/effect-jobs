@@ -8,6 +8,8 @@ A stock count may be one step in a longer process. Run `execute` inside the Effe
 
 <CodeExample sourcePath="ReportWorkflow.ts" region="workflow" role="Composition" />
 
+Let the submission activity own its transaction. If the commit reply is lost, the activity checks the run ID and the step's deferred token in a fresh transaction. An interruption alongside the lost reply goes to Effect Workflow's retry policy. A retry uses the same submission key.
+
 ## Retry and parallel steps
 
 `Activity.retry` around `execute` replays the same submission and result, including a domain rejection, even after cleanup. Configure the handler's `retry` policy for another attempt on the same run. Use a new step name only for a separate operation.
