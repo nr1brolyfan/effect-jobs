@@ -1,4 +1,5 @@
 import * as Array from "effect/Array"
+import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Filter from "effect/Filter"
 import * as Match from "effect/Match"
@@ -101,6 +102,7 @@ const group = <J extends Contract>(
   nested: Effect.Effect<void, Invalid>
 ): Group<J> => {
   const verify = Effect.andThen(nested, validate(name, jobs))
+  const { Group, Installation } = Data.taggedEnum<Group<J> | Installation<J, unknown>>()
 
   function handlers<const B extends ReadonlyArray<Binding<J, unknown>>>(
     ...bindings: B & NonOverlapping<B> & ([Exclude<J, JobsOf<B[number]>>] extends [never] ? unknown : never)
@@ -109,34 +111,32 @@ const group = <J extends Contract>(
   function handlers(...bindings: ReadonlyArray<Binding<J, unknown>>): Installation<J, unknown> {
     const handlers = Object.freeze(flatten(bindings))
 
-    return Object.freeze({
-      _tag: "Installation" as const,
-      jobs,
-      handlers,
-      validate: Effect.gen(function* () {
-        yield* verify
-        yield* check(bindings)
+    const validate = Effect.gen(function* () {
+      yield* verify
+      yield* check(bindings)
 
-        yield* Effect.fail(new Invalid({ field: "handlers" })).pipe(
-          Effect.when(
-            Effect.succeed(
-              handlers.length !== jobs.length ||
-                Array.some(jobs, (job) => !Array.some(handlers, (h) => h.job === job))
-            )
+      yield* Effect.fail(new Invalid({ field: "handlers" })).pipe(
+        Effect.when(
+          Effect.succeed(
+            handlers.length !== jobs.length ||
+              Array.some(jobs, (job) => !Array.some(handlers, (h) => h.job === job))
           )
         )
-      })
+      )
     })
+
+    return Object.freeze(Installation({ jobs, handlers, validate }))
   }
 
-  return Object.freeze({
-    _tag: "Group" as const,
-    name,
-    jobs: Object.freeze(jobs),
-    validate: verify,
-    handlers,
-    ...Pipeable.Prototype
-  })
+  return Object.freeze(
+    Group({
+      name,
+      jobs: Object.freeze(jobs),
+      validate: verify,
+      handlers,
+      ...Pipeable.Prototype
+    })
+  )
 }
 
 export const make = (name: string): Group<never> => group<never>(name, [], Effect.void)

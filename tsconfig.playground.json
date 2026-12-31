@@ -48,6 +48,10 @@
             }
           },
           {
+            "include": ["apps/playground/src/features/jobs/Runtime.ts"],
+            "options": { "allowedUnstableApis": ["effect/crypto/SecureRandom#uuidV4Unsafe"] }
+          },
+          {
             "include": ["apps/playground-worker/hosting/Uuid.ts"],
             "options": {
               "allowedUnstableApis": [

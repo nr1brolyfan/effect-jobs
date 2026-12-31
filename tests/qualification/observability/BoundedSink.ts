@@ -390,6 +390,24 @@ export const make = (urls: { traces: string; logs: string; metrics: string }) =>
 
     yield* Effect.addFinalizer(() => close)
 
+    const tracer = (host: Trace.Tracer) => {
+      const span: Trace.Tracer["span"] = (options) => {
+        // Source admission bounds native exporter records/fibers BEFORE buffering.
+        // The synthetic app owns fixed bounded attributes/error values, not arbitrary host data.
+        return Boolean.match(options.sampled && source(), {
+          onTrue: () => host.span(options),
+          onFalse: () => new Tracer.NativeSpan({ ...options, sampled: false })
+        })
+      }
+
+      return Tracer.make({ context: host.context, span })
+    }
+
+    const logger = (host: Log.Logger<unknown, void>) =>
+      Logger.make((entry) => {
+        Boolean.match(source(), { onTrue: () => host.log(entry), onFalse: () => {} })
+      })
+
     return {
       client,
       stats,
@@ -400,21 +418,7 @@ export const make = (urls: { traces: string; logs: string; metrics: string }) =>
         return MutableRef.get(accepted)
       },
       flush,
-      tracer: (host: Trace.Tracer) =>
-        Tracer.make({
-          context: host.context,
-          span(options) {
-            // Source admission bounds native exporter records/fibers BEFORE buffering.
-            // The synthetic app owns fixed bounded attributes/error values, not arbitrary host data.
-            return Boolean.match(options.sampled && source(), {
-              onTrue: () => host.span(options),
-              onFalse: () => new Tracer.NativeSpan({ ...options, sampled: false })
-            })
-          }
-        }),
-      logger: (host: Log.Logger<unknown, void>) =>
-        Logger.make((entry) => {
-          Boolean.match(source(), { onTrue: () => host.log(entry), onFalse: () => {} })
-        })
+      tracer,
+      logger
     }
   })

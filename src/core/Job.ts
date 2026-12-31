@@ -286,10 +286,10 @@ const handler = <J extends Codec.Contract, R, CR>(
   job: J,
   implementation: Implementation<J, R, CR>,
   options: Policy.Options<Input<J>, Error<J>>
-): Handler<J, Exclude<R, Current> | CR | Requirements<J>> => ({
-  _tag: "Handler",
-  job,
-  compile: Effect.gen(function* () {
+): Handler<J, Exclude<R, Current> | CR | Requirements<J>> => {
+  type Environment = Exclude<R, Current> | CR | Requirements<J>
+
+  const compile = Effect.gen(function* () {
     yield* Codec.validate(job)
     const retry = options.retry
 
@@ -298,31 +298,37 @@ const handler = <J extends Codec.Contract, R, CR>(
       queue: options.queue ?? job.queue
     })
 
+    const prepare: Compiled<Environment>["prepare"] = Effect.fnUntraced(function* (artifact, saved) {
+      const input = yield* Codec.read<J["input"]>(job.input, artifact)
+
+      const execution = yield* Option.match(Option.fromNullishOr(saved), {
+        onSome: Effect.succeed,
+        onNone: () => policy.forInput(input)
+      })
+
+      const invoke = (claim: Model.Claim) =>
+        execute(job, implementation, input, claim, retry).pipe(
+          Effect.catchTags({
+            Invalid: () => Effect.succeed(invalidData())
+          })
+        )
+
+      return {
+        execution,
+        invoke
+      }
+    })
+
     return {
       job,
       settings: policy.settings,
       fifo: policy.fifo,
-      prepare: Effect.fnUntraced(function* (artifact, saved) {
-        const input = yield* Codec.read<J["input"]>(job.input, artifact)
-
-        const execution = yield* Option.match(Option.fromNullishOr(saved), {
-          onSome: Effect.succeed,
-          onNone: () => policy.forInput(input)
-        })
-
-        return {
-          execution,
-          invoke: (claim: Model.Claim) =>
-            execute(job, implementation, input, claim, retry).pipe(
-              Effect.catchTags({
-                Invalid: () => Effect.succeed(invalidData())
-              })
-            )
-        }
-      })
+      prepare
     }
   })
-})
+
+  return Data.taggedEnum<Handler<J, Environment>>().Handler({ job, compile })
+}
 
 type Arguments<I> = [I] extends [void]
   ? [input?: I, options?: Codec.SubmitOptions]
@@ -392,6 +398,14 @@ function define<I extends Schema.Top, S extends Schema.Top, E extends Schema.Top
   success: S,
   error: E
 ) {
+  const submit: Job<string, number, I, S, E>["submit"] = (...args) =>
+    Handle.submit(contract, args[0], args[1])
+
+  const run: Job<string, number, I, S, E>["run"] = (id: string) => Handle.make(contract, id)
+
+  const handle: Job<string, number, I, S, E>["handle"] = (implementation, policy = {}) =>
+    handler(contract, implementation, policy)
+
   const contract: Job<string, number, I, S, E> = {
     name,
     version,
@@ -399,9 +413,9 @@ function define<I extends Schema.Top, S extends Schema.Top, E extends Schema.Top
     input,
     success,
     error,
-    submit: (...args) => Handle.submit(contract, args[0], args[1]),
-    run: (id: string) => Handle.make(contract, id),
-    handle: (implementation, policy = {}) => handler(contract, implementation, policy)
+    submit,
+    run,
+    handle
   }
 
   return Object.freeze(contract)

@@ -10,6 +10,7 @@ const types = {
 export const initial = (dialect: "postgres" | "sqlite") => {
   const { id, time, bool, real } = types[dialect]
 
+  // oxlint-disable-next-line effect-jobs/no-raw-sql -- Preserve the registered initial schema and seed statements byte for byte.
   return Object.freeze([
     `create table ej_clock (singleton integer primary key check (singleton = 1))`,
     `insert into ej_clock (singleton) values (1)`,
@@ -89,6 +90,7 @@ where state in ('Queued','Scheduled','Retrying')`,
 const operations = (dialect: "postgres" | "sqlite") => {
   const { id } = types[dialect]
 
+  // oxlint-disable-next-line effect-jobs/no-raw-sql -- Preserve the registered operator receipt migration bytes.
   return [
     `create table ej_operations (
   sequence ${id},
@@ -100,7 +102,19 @@ const operations = (dialect: "postgres" | "sqlite") => {
   ]
 }
 
+const polling = {
+  // oxlint-disable-next-line effect-jobs/no-raw-sql -- Preserve the PostgreSQL polling indexes and their partial predicates.
+  postgres: [
+    `create index ej_route_page on ej_runs(space, sequence nulls first) where not routed`,
+    `create index ej_route_time on ej_runs(space, created_at) where not routed`,
+    `create index ej_available on ej_runs(space, available_at)
+where routed and state in ('Queued','Scheduled','Retrying')`
+  ],
+  sqlite: []
+}
+
 export const migration = (dialect: "postgres" | "sqlite") =>
+  // oxlint-disable-next-line effect-jobs/no-raw-sql -- Keep the registered migration sequence and requirements schema byte-stable.
   Object.freeze([
     ...initial(dialect),
     ...operations(dialect),
@@ -109,5 +123,6 @@ export const migration = (dialect: "postgres" | "sqlite") =>
   space text not null, id text not null, meter text not null, capacity integer not null check (capacity > 0),
   primary key (space, id, meter),
   foreign key (space, id) references ej_runs(space, id) on delete cascade
-)`
+)`,
+    ...polling[dialect]
   ])

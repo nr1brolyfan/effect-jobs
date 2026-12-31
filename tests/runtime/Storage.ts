@@ -12,6 +12,7 @@ import * as Metric from "effect/Metric"
 import * as MutableRef from "effect/MutableRef"
 import * as Num from "effect/Number"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
@@ -111,13 +112,15 @@ export const suite = <Failure>(check: Test<Failure>) => {
   it.live("keeps raw SQL rows, application failures and operator data off tracer exits", () => {
     const recorded = MutableRef.make<ReadonlyArray<Tracer.NativeSpan>>([])
 
-    const tracer = Tracer.make({
-      span(options) {
-        const span = new Tracer.NativeSpan(options)
-        MutableRef.update(recorded, A.append(span))
+    const span: Tracer.Tracer["span"] = (options) => {
+      const created = new Tracer.NativeSpan(options)
+      MutableRef.update(recorded, A.append(created))
 
-        return span
-      }
+      return created
+    }
+
+    const tracer = Tracer.make({
+      span
     })
 
     return check(
@@ -251,10 +254,12 @@ export const suite = <Failure>(check: Test<Failure>) => {
   it.live(
     "persists the workflow signal with terminal settlement and holds cleanup across a failed delivery",
     () => {
+      const idempotencyKey = (payload: { readonly id: number }) => String(payload.id)
+
       const workflow = Workflow.make("SendWorkflow", {
         payload: { id: Schema.Int },
         success: Schema.String,
-        idempotencyKey: (payload) => String(payload.id)
+        idempotencyKey
       })
 
       const registration = workflow
@@ -276,7 +281,9 @@ export const suite = <Failure>(check: Test<Failure>) => {
           )
 
           const engine = yield* WorkflowEngine.WorkflowEngine
-          const unavailable = { ...engine, deferredDone: () => Effect.die("offline") }
+          const deferredDone = () => Effect.die("offline")
+
+          const unavailable = { ...engine, deferredDone }
 
           const failed = yield* WorkflowJob.dispatch().pipe(
             Effect.provideService(WorkflowEngine.WorkflowEngine, unavailable)
@@ -396,12 +403,14 @@ export const suite = <Failure>(check: Test<Failure>) => {
       Effect.gen(function* () {
         const storage = yield* Jobs.Store
 
+        const key = (id: number) => Boolean.match(id < 102, { onTrue: () => "busy", onFalse: () => "free" })
+
         const options = {
           concurrency: 2,
           policy: Policy.make<number>("tenant", {
             concurrency: {
               limit: 1,
-              key: (id) => Boolean.match(id < 102, { onTrue: () => "busy", onFalse: () => "free" })
+              key
             }
           })
         }
@@ -473,6 +482,10 @@ export const suite = <Failure>(check: Test<Failure>) => {
         expect(yield* store.recover([Work], 1)).toBe(0)
         yield* TestClock.adjust(1)
         const success = Model.Settlement.Success({ result: '"done"' })
+
+        expect((yield* Effect.flip(store.settle({ ...claim, parentId: claim.id }, success)))._tag).toBe(
+          "LeaseLost"
+        )
 
         expect(yield* store.settle(claim, success)).toMatchObject({
           _tag: "Succeeded",
@@ -607,16 +620,18 @@ export const suite = <Failure>(check: Test<Failure>) => {
       Effect.gen(function* () {
         const store = yield* Jobs.Store
 
+        const key = (value: number | ReadonlyArray<number>) =>
+          String(
+            Match.value(value).pipe(
+              Match.when(Match.number, (n) => n),
+              Match.orElse((values) => values[0])
+            )
+          )
+
         const policy = Policy.make<number | ReadonlyArray<number>>("shared", {
           concurrency: {
             limit: 1,
-            key: (value) =>
-              String(
-                Match.value(value).pipe(
-                  Match.when(Match.number, (n) => n),
-                  Match.orElse((values) => values[0])
-                )
-              )
+            key
           },
           ordering: "fifo"
         })
@@ -706,16 +721,18 @@ export const suite = <Failure>(check: Test<Failure>) => {
     check(
       "crossed",
       Effect.gen(function* () {
+        const key = (value: number | ReadonlyArray<number>) =>
+          String(
+            Match.value(value).pipe(
+              Match.when(Match.number, (n) => n),
+              Match.orElse((values) => values[0])
+            )
+          )
+
         const policy = Policy.make<number | ReadonlyArray<number>>("shared", {
           concurrency: {
             limit: 1,
-            key: (value) =>
-              String(
-                Match.value(value).pipe(
-                  Match.when(Match.number, (n) => n),
-                  Match.orElse((values) => values[0])
-                )
-              )
+            key
           },
           ordering: "fifo"
         })
@@ -790,11 +807,17 @@ export const suite = <Failure>(check: Test<Failure>) => {
         yield* Batch.run(fourth.row.id).reschedule({ delay: 0 })
         const [pending] = yield* store.pendingRoutes([Work], 1)
         assert.isDefined(pending)
-        yield* store.route(pending, yield* (yield* Policy.resolve("Send@1", {})).forInput(1))
+        const execution = yield* (yield* Policy.resolve("Send@1", {})).forInput(1)
+        const detached = { ...pending, row: { ...pending.row, parentId: null, position: null } }
+        yield* store.route(detached, execution)
+        expect(yield* store.pendingRoutes([Work], 1)).toHaveLength(1)
+        yield* store.route(pending, execution)
         const [child] = yield* store.candidates([Work], 1)
         const [root] = yield* store.candidates([Batch], 1)
         assert.isDefined(child)
         assert.isDefined(root)
+        const ticket = { ...child, row: { ...child.row, parentId: null, position: null } }
+        expect(yield* store.claim({ ticket, worker: "detached", lease: 5000 })).toBeUndefined()
         yield* Trigger.upsert({ ...base, overlap: "replace", limit: 6 })
         expect(yield* store.tick([Batch], 1)).toBe(0)
         expect(yield* store.candidates(All.jobs, 1)).toEqual([])
@@ -906,7 +929,7 @@ export const suite = <Failure>(check: Test<Failure>) => {
           const rows = yield* Stream.runCollect(admin.runs({ queue: "mail" }))
           expect(rows).toHaveLength(2)
           expect(rows[1]?.id).toBe(second.id)
-          expect(A.filter(rows, (row) => row._tag === "Succeeded")).toHaveLength(1)
+          expect(A.filter(rows, Predicate.isTagged("Succeeded"))).toHaveLength(1)
           const blocked = Option.getOrUndefined(A.findFirst(rows, (row) => row.attempt === 0))
           assert.isDefined(blocked)
           expect(blocked.availableAt).toBeGreaterThan(blocked.createdAt)

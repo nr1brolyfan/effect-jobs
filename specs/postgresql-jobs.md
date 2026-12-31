@@ -1,9 +1,9 @@
-# PostgreSQL storage — alpha.7
+# PostgreSQL storage — 0.2.0
 
 Use `import * as Postgres from "effect-jobs/postgres"`. Follow the
 [Drizzle binding contract](drizzle-compatibility.md) and
 [execution contract](execution.md). For an existing alpha.6 deployment use
-its [PostgreSQL contract](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/postgresql-jobs.md)
+its [PostgreSQL contract](https://github.com/nr1brolyfan/effect-jobs/blob/e3b574f5dc34b5bb1d788e5499e54d60b7ce8038/specs/postgresql-jobs.md)
 and [cutover procedure](execution.md#cutover-and-recovery).
 
 ## Schema and ownership
@@ -16,6 +16,15 @@ migrator and every pooled session. `Postgres.layer(db, { namespace })`
 selects a logical `space` (default `default`) inside those relations.
 Apply DDL once per physical schema, independently of namespace count.
 Runtime construction performs no schema install or repair.
+
+The first 23 statements remain byte-stable. Apply the PostgreSQL index
+revision after them, including on installations with pending work. Plan for
+the write locks taken by `CREATE INDEX`. A routing page advances by insertion
+sequence within a namespace. The next wake can instead come from the oldest
+unrouted creation time or the earliest eligible availability across priorities.
+Keep those three access paths separate from priority-ordered dispatch.
+Filter by supported contracts and all relevant eligibility gates before
+limiting the result. Clock changes can put creation times out of sequence.
 
 | Relation | Invariant |
 | --- | --- |
@@ -45,9 +54,17 @@ lease columns, counters, documents or event cursors.
    A duplicate never resets the run. The first insert and first event commit
    together with joined application writes.
 2. A worker scans supported contracts, persists routing and obtains candidate
-   tickets. Before applying the page limit, an anti-join excludes runs for
-   which any required concurrency meter is full. Lease and deadline recovery
-   remain eligible. Tickets grant no authority. [Claim](../src/storage/Claims.ts)
+   tickets. Each nonlocking page for routing, dispatch or recovery uses one
+   SELECT in its own implicit PostgreSQL transaction. An active transaction
+   is rejected before the read. Candidate and availability queries guard
+   parent, trigger and FIFO lookups with the corresponding nullable key on
+   the run. A child still checks its parent's replacement status even when
+   the child itself has no trigger. An anti-join excludes runs for which any
+   required concurrency meter is full before applying the candidate page
+   limit. Lease and deadline recovery
+   remain eligible. Routing and claim may use the ticket's immutable parent
+   identity to determine lock order. Both must reread the run under lock and
+   reject a mismatched parent. Tickets grant no authority. [Claim](../src/storage/Claims.ts)
    locks parent before child where applicable, using `FOR UPDATE SKIP LOCKED`.
    It checks revision, readiness, time, queue pause, parent and ordering
    constraints before [allocation](../src/storage/Limits.ts). Meters lock
@@ -57,7 +74,9 @@ lease columns, counters, documents or event cursors.
 3. The handler executes after commit without holding the claim transaction.
    After decoding input the executor checks ownership, lease freshness and
    deadline before invoking user code. [Owned writes](../src/storage/Settlement.ts)
-   lock and verify the current attempt. The [SQL predicate](../src/drizzle/Predicates.ts)
+   lock and verify the current attempt. Settlement uses the immutable parent
+   identity returned by the claim for parent-first locking and rejects
+   a mismatch on the locked row. The [SQL predicate](../src/drizzle/Predicates.ts)
    checks space, ID, revision, state, generation and owner. An expired lease
    permits recovery; the current attempt can still renew, report progress
    or settle until a committed transition ends its claim.

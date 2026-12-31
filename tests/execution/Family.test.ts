@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Match from "effect/Match"
+import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as TestClock from "effect/testing/TestClock"
@@ -204,7 +205,7 @@ it.effect("cascades cancellation, keeping the parent nonterminal until the activ
     yield* TestClock.adjust("20 seconds")
     yield* Fiber.join(worker)
     expect((yield* handle.status)._tag).toBe("Cancelled")
-    expect(Arr.every(yield* Stream.runCollect(handle.children), (row) => row._tag === "Cancelled")).toBe(true)
+    expect(Arr.every(yield* Stream.runCollect(handle.children), Predicate.isTagged("Cancelled"))).toBe(true)
   }).pipe(Effect.provide(layer))
 )
 

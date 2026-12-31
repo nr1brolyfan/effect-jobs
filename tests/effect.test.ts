@@ -12,7 +12,9 @@ it.effect("provides an Effect 4 service through a Layer", () =>
       "effect-jobs/tests/Greeting"
     ) {}
 
-    const live = Layer.succeed(Greeting, { message: Effect.succeed("hello") })
+    const message = Effect.succeed("hello")
+
+    const live = Layer.succeed(Greeting, { message })
 
     const program = Effect.gen(function* () {
       const greeting = yield* Greeting

@@ -74,9 +74,8 @@ const register = <J extends Job.Contract>(
     )
 
     return yield* transaction(body).pipe(
-      Effect.catchTag(
-        "StorageError",
-        Effect.fnUntraced(function* (error) {
+      Effect.catchTags({
+        StorageError: Effect.fnUntraced(function* (error) {
           const candidate = Option.filter(yield* Ref.get(provisional), () => error.outcome === "Unknown")
 
           return yield* Option.match(candidate, {
@@ -94,7 +93,7 @@ const register = <J extends Job.Contract>(
             })
           })
         })
-      )
+      })
     )
   })
 
@@ -120,31 +119,28 @@ export const execute = Effect.fnUntraced(function* <J extends Job.Contract>(
   const deferred = receipt(name)
   const token = yield* DurableDeferred.token(deferred)
 
-  const submission = Activity.make({
-    name,
-    success: Model.Id,
-    error: SubmissionFailed,
-    execute: Activity.idempotencyKey(name).pipe(
-      Effect.flatMap((key) =>
-        register(
-          job,
-          token,
-          client.storage,
-          Handle.submit(job, args[0], { ...args[1], key }, Option.some(token))
-        )
-      ),
-      Effect.mapError(
-        (error: SubmitError) =>
-          new SubmissionFailed({
-            step,
-            reason: Match.value(error).pipe(
-              Match.tag("StorageError", (e) => e.outcome),
-              Match.orElse((e) => e._tag)
-            )
-          })
+  const submit = Activity.idempotencyKey(name).pipe(
+    Effect.flatMap((key) =>
+      register(
+        job,
+        token,
+        client.storage,
+        Handle.submit(job, args[0], { ...args[1], key }, Option.some(token))
       )
+    ),
+    Effect.mapError(
+      (error: SubmitError) =>
+        new SubmissionFailed({
+          step,
+          reason: Match.value(error).pipe(
+            Match.tag("StorageError", (e) => e.outcome),
+            Match.orElse((e) => e._tag)
+          )
+        })
     )
-  })
+  )
+
+  const submission = Activity.make({ name, success: Model.Id, error: SubmissionFailed, execute: submit })
 
   const waiting = yield* Ref.make(true)
 

@@ -3,7 +3,9 @@ import * as Arr from "effect/Array"
 import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Match from "effect/Match"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as SchemaGetter from "effect/SchemaGetter"
 import * as Str from "effect/String"
@@ -26,7 +28,7 @@ const artifact = (payload: string, projection = `{"data":${payload},"protected":
 
 function* failure<A>(effect: Effect.Effect<A, JobPayloadCodecError>, reason: JobPayloadCodecError["reason"]) {
   const result = yield* Effect.result(effect)
-  assert(result._tag === "Failure")
+  assert(Result.isFailure(result))
   const error = result.failure
   assert.ok(error instanceof JobPayloadCodecError)
   assert.strictEqual(error.reason, reason)
@@ -108,7 +110,7 @@ it.effect("validates the canonical zero against encoded-side checks before retur
 
     const exit = yield* Effect.exit(encodeJobPayload(Payload, "domain"))
     expect(checked.mock.calls).toStrictEqual([[-0], [0]])
-    assert.ok(exit._tag === "Failure")
+    assert.ok(Exit.isFailure(exit))
     assert.strictEqual(exit.cause.reasons.length, 1)
     const reason = exit.cause.reasons[0]
     assert(reason)
@@ -318,8 +320,8 @@ it.effect("preserves defects from an additional wire branch during projection", 
         yield* Effect.exit(encodeJobPayload(schema, input)),
         yield* Effect.exit(decodeJobPayload(schema, retained))
       ],
-      (exit) => {
-        assert(exit._tag === "Failure")
+      (exit: Exit.Exit<unknown, JobPayloadCodecError>) => {
+        assert(Exit.isFailure(exit))
         assert.strictEqual(exit.cause.reasons.length, 1)
         const reason = exit.cause.reasons[0]
         assert(reason)
@@ -453,18 +455,21 @@ it.effect("separates protected metadata from public JSON at root, struct, array 
     ])
 
     const secret = { ciphertext: "one", fingerprint: "stable" }
+    const identity = (value: typeof Choice.Type) => value
+    const wrap = (value: typeof Choice.Type) => ({ value })
+    const singleton = (value: typeof Choice.Type) => [value]
 
     const wrappers = [
-      { schema: Choice, wrap: (value: typeof Choice.Type) => value, path: "" },
+      { schema: Choice, wrap: identity, path: "" },
       {
         schema: Schema.Struct({ value: Choice }),
-        wrap: (value: typeof Choice.Type) => ({ value }),
+        wrap,
         path: "/value"
       },
-      { schema: Schema.Array(Choice), wrap: (value: typeof Choice.Type) => [value], path: "/0" },
+      { schema: Schema.Array(Choice), wrap: singleton, path: "/0" },
       {
         schema: Schema.Struct({ value: Choice.pipe(Schema.optionalKey) }),
-        wrap: (value: typeof Choice.Type) => ({ value }),
+        wrap,
         path: "/value"
       }
     ]
@@ -597,7 +602,8 @@ it.effect(
 
       const hidden = Object.defineProperty({}, "x", { value: "PRIVATE" })
       const symbol = { [Symbol("PRIVATE")]: 1 }
-      const toJSON = { toJSON: () => "PRIVATE" }
+      const serialize = () => "PRIVATE"
+      const toJSON = { toJSON: serialize }
 
       yield* Effect.forEach(
         [

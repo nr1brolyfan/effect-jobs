@@ -60,6 +60,7 @@ units in your collector before configuring alerts.
 | `queue_latency_millis` | Wall time between current availability and claim, including contention. Clock skew and jumps can distort it. |
 | `slot_wait_millis` | Monotonic time from the candidate batch to local capacity acquisition. |
 | `allocation_blocked_total` | Denied rules by `algorithm`, including decisions followed by rollback. |
+| `local_skips_total` | Duplicate tickets skipped on overlapping pages of one Store, by `phase` (`route` or `claim`). These attempts never reach storage. |
 | `rate_clock_regressions_total` | Allocation checks where at least one rate meter was ahead of the worker clock, including decisions followed by rollback. Check host synchronization. |
 | `lease_lost_total`, `recoveries_total` | Lease losses and recovered work. Investigate long attempts, timeouts and heartbeat delays. |
 | `trigger_occurrences_total`, `cleanup_roots_total` | Trigger occurrences and roots removed by cleanup. |

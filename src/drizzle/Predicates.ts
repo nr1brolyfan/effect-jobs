@@ -99,7 +99,11 @@ export const blocksChild = (other: Runs, t: Runs, replacing: SQL) =>
     or(ne(other.state, "WaitingForChildren"), replacing)
   )
 
-export const ready = (t: Runs) => inArray(t.state, ["Queued", "Scheduled", "Retrying"])
+// Expose the fixed partial-index predicates even to generic PostgreSQL plans.
+// Only protocol constants are inlined; keep catalog, time and cursor values bound.
+export const unrouted = (t: Runs) => eq(t.routed, false).inlineParams()
+export const routedReady = (t: Runs) =>
+  and(eq(t.routed, true).inlineParams(), inArray(t.state, ["Queued", "Scheduled", "Retrying"]).inlineParams())
 export const same = (t: Catalog, job: Model.Reference) =>
   and(eq(t.name, job.name), eq(t.version, job.version))
 export const catalog = (t: Catalog, jobs: Queries.Jobs) =>
@@ -120,7 +124,7 @@ export const search = (
   t: Runs,
   space: string,
   search: Queries.Search,
-  enabled: (jobs: Queries.Jobs) => ReadonlyArray<SQL>,
+  enabled: (jobs: Queries.Jobs) => ReadonlyArray<SQL | undefined>,
   unpinned: SQL
 ) =>
   and(
@@ -136,14 +140,13 @@ export const search = (
     optional(search.after, (value) => gt(t.sequence, value)),
     Boolean.match(search.unfinished ?? false, { onTrue: () => unfinished(t), onFalse: () => undefined }),
     Boolean.match(search.unrouted ?? false, {
-      onTrue: () => and(eq(t.routed, false), unfinished(t)),
+      onTrue: () => and(unrouted(t), unfinished(t)),
       onFalse: () => undefined
     }),
     optional(search.cursor, (cursor) => after(t, cursor)),
     optional(search.due, (due) =>
       and(
-        eq(t.routed, true),
-        ready(t),
+        routedReady(t),
         ...enabled(search.jobs ?? []),
         lte(t.availableAt, due),
         or(isNull(t.deadline), gt(t.deadline, due))

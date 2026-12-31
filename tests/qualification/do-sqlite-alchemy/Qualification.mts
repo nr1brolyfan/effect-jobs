@@ -8,6 +8,7 @@ import * as Boolean from "effect/Boolean"
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Record from "effect/Record"
 import * as Ref from "effect/Ref"
 import * as Schedule from "effect/Schedule"
@@ -33,11 +34,17 @@ const initialize = Effect.gen(function* () {
   const Test = yield* Effect.promise(() => import("@alchemy.run/test/Alchemy"))
   assert.strictEqual(Test.resolveDev({}), true)
 
+  const Alchemy = Effect.promise(() => import("alchemy"))
+
+  const Cloudflare = Effect.promise(() => import("@alchemy.run/cloudflare"))
+
+  const Worker = Effect.promise(() => import("./Worker.mjs"))
+
   const modules = yield* Effect.all(
     {
-      Alchemy: Effect.promise(() => import("alchemy")),
-      Cloudflare: Effect.promise(() => import("@alchemy.run/cloudflare")),
-      Worker: Effect.promise(() => import("./Worker.mjs"))
+      Alchemy,
+      Cloudflare,
+      Worker
     },
     { concurrency: "unbounded" }
   )
@@ -223,7 +230,7 @@ test(
       [9, 10]
     )
 
-    assert.ok(Array.every(produced.jobs, (row) => row._tag === "Succeeded"))
+    assert.ok(Array.every(produced.jobs, Predicate.isTagged("Succeeded")))
     yield* Effect.logInfo("a sibling callback advanced the native alarm and both jobs met their deadlines")
 
     const earlier = yield* request(

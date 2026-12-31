@@ -130,16 +130,15 @@ export const delayFor = Effect.fnUntraced(function* <E>(
     context.attempt >= schedule.attempts ||
     (policy.predicate !== undefined && !policy.predicate(context.error))
 
-  const decision = Boolean.match(exhausted, { onTrue: () => stop, onFalse: () => policy.decide?.(context) })
+  const decision = Option.fromNullishOr(
+    Boolean.match(exhausted, { onTrue: () => stop, onFalse: () => policy.decide?.(context) })
+  )
 
   const delay = yield* Effect.gen(function* () {
-    const value = yield* Option.match(
-      Option.fromNullishOr(decision).pipe(Option.filter((d) => d._tag === "After")),
-      {
-        onSome: (after) => Time.millis(after.delay, "retry.after", true),
-        onNone: () => backoff(schedule, context.attempt)
-      }
-    )
+    const value = yield* Option.match(Option.filter(decision, Decision.$is("After")), {
+      onSome: (after) => Time.millis(after.delay, "retry.after", true),
+      onNone: () => backoff(schedule, context.attempt)
+    })
 
     const minimum = yield* Option.match(Option.fromUndefinedOr(retryAfter), {
       onNone: () => Effect.succeed(0),
@@ -147,7 +146,7 @@ export const delayFor = Effect.fnUntraced(function* <E>(
     })
 
     return Math.max(value, minimum)
-  }).pipe(Effect.when(Effect.succeed(decision?._tag !== "Stop")))
+  }).pipe(Effect.when(Effect.succeed(!Option.exists(decision, Decision.$is("Stop")))))
 
   return Option.getOrNull(delay)
 })

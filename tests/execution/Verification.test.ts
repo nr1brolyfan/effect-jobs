@@ -15,14 +15,51 @@ const lost = new Jobs.StorageError({ operation: "transaction", outcome: "Unknown
 
 // Inject a missing acknowledgement only after the actual memory owner exits.
 const loseResponse = (cause = Cause.fail(lost)) =>
-  Effect.updateService(Jobs.Client, (client) => ({
-    ...client,
-    storage: {
-      ...client.storage,
-      transaction: (body, prepared) =>
-        client.storage.transaction(body, prepared).pipe(Effect.andThen(Effect.failCause(cause)))
+  Effect.updateService(Jobs.Client, (client) => {
+    const transaction: (typeof client.storage)["transaction"] = (body, prepared) =>
+      client.storage.transaction(body, prepared).pipe(Effect.andThen(Effect.failCause(cause)))
+
+    return {
+      ...client,
+      storage: {
+        ...client.storage,
+        transaction
+      }
     }
-  }))
+  })
+
+it.effect("allows a parameterized Effect.fn with Jobs.transaction to run as a savepoint", () =>
+  Effect.gen(function* () {
+    const submit = Effect.fn(function* (key: string) {
+      return yield* Work.submit(undefined, { key })
+    }, Jobs.transaction)
+
+    const run = yield* Jobs.transaction(submit("nested"))
+    expect(yield* run.exists).toBe(true)
+  }).pipe(Effect.provide(layer))
+)
+
+it.effect("never treats an Effect.fnUntraced argument as a commit verifier", () =>
+  Effect.gen(function* () {
+    const calls = yield* Ref.make(0)
+
+    const submit = Effect.fnUntraced(function* (input: {
+      key: string
+      verify: () => Effect.Effect<boolean>
+    }) {
+      return yield* Work.submit(undefined, { key: input.key })
+    }, Jobs.transaction)
+
+    const result = yield* submit({
+      key: "plain",
+      verify: () => Effect.as(Ref.update(calls, Number.increment), true)
+    }).pipe(loseResponse(), Effect.exit)
+
+    expect(yield* Ref.get(calls)).toBe(0)
+    assert(Exit.isFailure(result))
+    expect(result.cause.reasons).toMatchObject([{ _tag: "Fail", error: lost }])
+  }).pipe(Effect.provide(layer))
+)
 
 it.effect("uses each evaluation's own provisional value and reads after the owner has closed", () =>
   Effect.gen(function* () {

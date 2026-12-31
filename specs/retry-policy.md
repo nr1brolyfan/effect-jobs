@@ -1,8 +1,8 @@
-# Retry, lease loss and deadlines — alpha.7
+# Retry, lease loss and deadlines — 0.2.0
 
 The [execution contract](execution.md#execution-and-retention) separates
 handler decisions from ownership recovery. For old rows use the
-[alpha.6 retry policy](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/retry-policy.md)
+[alpha.6 retry policy](https://github.com/nr1brolyfan/effect-jobs/blob/e3b574f5dc34b5bb1d788e5499e54d60b7ce8038/specs/retry-policy.md)
 with the matching worker. Never translate stored counters in place.
 
 ## Failure classification

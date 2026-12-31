@@ -1,9 +1,9 @@
-# Portable contracts — alpha.7
+# Portable contracts — 0.2.0
 
 Use the [execution contract](execution.md) for transaction boundaries,
 telemetry and maintenance. These rules apply to the [root exports](../src/index.ts)
 `Job`, `Jobs`, `Policy`, `Retry`, `Trigger`, `Run` and `Payload`.
-For old data use the [alpha.6 core contract](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/core-contract.md).
+For old data use the [alpha.6 core contract](https://github.com/nr1brolyfan/effect-jobs/blob/e3b574f5dc34b5bb1d788e5499e54d60b7ce8038/specs/core-contract.md).
 
 ## Declaration and installation
 
@@ -125,6 +125,14 @@ sweeps allow longer turns so a poll interval does not become a codec timeout.
 `Jobs.drain` closes outstanding decoders before returning; set a budget to
 bound a pass when codecs can block. Allow for both routing and decoding the
 claimed input. No claim is taken during routing.
+
+Workers sharing the same Store instance can skip duplicate routing and
+dispatch attempts for the same run revision on overlapping pages. They take
+work as slots become available; a slow handler cannot reserve the rest of
+its page. This is a local scheduling hint. Closing a page drops its hints,
+including on failure or interruption. A new revision is eligible immediately.
+Separate stores and processes still compete through storage. Only the locked
+checks authorize a claim; local scheduling never grants ownership.
 
 Attempts run in their own scopes outside SQL. Handler finalizers see the
 handler's exit before classification. A handler that interrupts itself leaves

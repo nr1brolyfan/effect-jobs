@@ -8,6 +8,7 @@ import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as SchemaGetter from "effect/SchemaGetter"
+import * as SchemaIssue from "effect/SchemaIssue"
 import * as TestClock from "effect/testing/TestClock"
 import { Job, Jobs } from "../../src/index.ts"
 import * as Engine from "../../src/storage/Engine.ts"
@@ -19,26 +20,29 @@ const fixture = Effect.gen(function* () {
   const wall = yield* TestClock.make()
   const timers = yield* Clock.Clock
 
-  const storage = Engine.make({
+  const meter: (typeof queries)["meter"] = Effect.fnUntraced(function* (initial) {
+    const current = yield* queries.meter(initial)
+
+    yield* wall.adjust(200).pipe(Effect.when(Effect.succeed(initial.algorithm === "fixed-window")))
+
+    return current
+  })
+
+  const storage = yield* Engine.make({
     client,
     queries: {
       ...queries,
-      meter: Effect.fnUntraced(function* (initial) {
-        const meter = yield* queries.meter(initial)
-
-        yield* wall.adjust(200).pipe(Effect.when(Effect.succeed(initial.algorithm === "fixed-window")))
-
-        return meter
-      })
+      meter
     }
   })
 
+  const advance = (at: number) => wall.setTime(at)
+
+  const sleep: (typeof timers)["sleep"] = (duration) => timers.sleep(duration)
+
   return {
-    layer: Layer.merge(
-      Layer.succeed(Jobs.Store, storage),
-      Layer.succeed(Clock.Clock, { ...wall, sleep: (duration) => timers.sleep(duration) })
-    ),
-    advance: (at: number) => wall.setTime(at)
+    layer: Layer.merge(Layer.succeed(Jobs.Store, storage), Layer.succeed(Clock.Clock, { ...wall, sleep })),
+    advance
   }
 })
 
@@ -65,6 +69,40 @@ it.effect("samples time after all meter locks and skips elapsed deadlines withou
         Layer.merge(Jobs.client(Work), Jobs.worker(handler, { capacity: 1, lease: 100 })).pipe(
           Layer.provideMerge(layer)
         )
+      )
+    )
+  })
+)
+
+it.effect.each([
+  [99, "Expired", null],
+  [100, "Expired", null],
+  [101, "Failed", "InvalidData"]
+] as const)("checks deadline %i when invalid routing finishes at 100", ([deadline, state, failure]) =>
+  Effect.gen(function* () {
+    const { layer, advance } = yield* fixture
+
+    const input = Schema.String.pipe(
+      Schema.decodeTo(Schema.String, {
+        decode: SchemaGetter.transformEffect(() =>
+          Effect.andThen(advance(100), Effect.fail(new SchemaIssue.InvalidValue()))
+        ),
+        encode: SchemaGetter.passthrough()
+      })
+    )
+
+    const Work = Job.make("InvalidRoute", { input })
+    const invoke = vi.fn(() => Effect.void)
+
+    yield* Effect.gen(function* () {
+      const handle = yield* Work.submit("input", { deadline })
+      expect(yield* Jobs.drain()).toMatchObject({ started: 0, recovered: 0, nextWakeUp: null })
+      expect(yield* handle.status).toMatchObject({ _tag: state, failure, attempt: 0, updatedAt: 100 })
+      expect(yield* Effect.flip(handle.await)).toMatchObject({ reason: failure ?? state })
+      expect(invoke).not.toHaveBeenCalled()
+    }).pipe(
+      Effect.provide(
+        Layer.merge(Jobs.client(Work), Jobs.worker(Work.handle(invoke))).pipe(Layer.provideMerge(layer))
       )
     )
   })

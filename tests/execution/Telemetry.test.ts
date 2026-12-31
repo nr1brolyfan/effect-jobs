@@ -39,13 +39,15 @@ const capture = () => {
   const spans = MutableRef.make<ReadonlyArray<Tracer.NativeSpan>>([])
   const logs = MutableRef.make<ReadonlyArray<ReturnType<typeof Logger.formatStructured.log>>>([])
 
-  const tracer = Tracer.make({
-    span(options) {
-      const span = new Tracer.NativeSpan(options)
-      MutableRef.update(spans, Array.append(span))
+  const span: Tracer.Tracer["span"] = (options) => {
+    const created = new Tracer.NativeSpan(options)
+    MutableRef.update(spans, Array.append(created))
 
-      return span
-    }
+    return created
+  }
+
+  const tracer = Tracer.make({
+    span
   })
 
   const logger = Logger.make(
@@ -65,7 +67,9 @@ const capture = () => {
       Effect.withLogSpan("PRIVATE_SPAN")
     )
 
-  return { run, snapshot: () => ({ spans: MutableRef.get(spans), logs: MutableRef.get(logs) }) }
+  const snapshot = () => ({ spans: MutableRef.get(spans), logs: MutableRef.get(logs) })
+
+  return { run, snapshot }
 }
 
 it.effect("keeps callback logs and annotations off jobs spans while preserving application traces", () =>
@@ -124,7 +128,7 @@ it.effect("keeps callback logs and annotations off jobs spans while preserving a
 
     const parents = Array.map(children, (child) => {
       const { parent } = child
-      assert.ok(parent._tag === "Some")
+      assert.ok(Option.isSome(parent))
 
       const owner = Option.getOrUndefined(
         Array.findFirst(spans, (span) => span.spanId === parent.value.spanId)
@@ -387,12 +391,14 @@ it.effect("distinguishes confirmed, missing and failed checks without exposing p
       Effect.gen(function* () {
         const client = yield* Jobs.Client
 
+        const transaction: (typeof client.storage)["transaction"] = (body, prepared) =>
+          Effect.andThen(client.storage.transaction(body, prepared), Effect.fail(lost))
+
         const offline: Jobs.Client["Service"] = {
           ...client,
           storage: {
             ...client.storage,
-            transaction: (body, prepared) =>
-              Effect.andThen(client.storage.transaction(body, prepared), Effect.fail(lost))
+            transaction
           }
         }
 
@@ -466,11 +472,13 @@ it.effect("leaves a failed settlement to recovery and reports uncertainty withou
         const storage = yield* Jobs.Store
         const handle = yield* Work.submit("PRIVATE_BODY")
 
+        const settle = () => Effect.failCause(cause)
+
         const exit = yield* Jobs.drain().pipe(
           Effect.provide(Jobs.worker(handler)),
           Effect.provideService(Jobs.Store, {
             ...storage,
-            settle: () => Effect.failCause(cause)
+            settle
           }),
           Effect.exit
         )
@@ -509,13 +517,15 @@ it.effect(
       const { run, snapshot } = capture()
       const installed = MutableRef.make<ReadonlyArray<Tracer.NativeSpan>>([])
 
-      const old = Tracer.make({
-        span(options) {
-          const span = new Tracer.NativeSpan(options)
-          MutableRef.update(installed, Array.append(span))
+      const span: Tracer.Tracer["span"] = (options) => {
+        const created = new Tracer.NativeSpan(options)
+        MutableRef.update(installed, Array.append(created))
 
-          return span
-        }
+        return created
+      }
+
+      const old = Tracer.make({
+        span
       })
 
       const metrics = yield* run(
@@ -564,9 +574,11 @@ it.effect.each([-1, 1.5, 2, NaN, Infinity])(
           const storage = yield* Jobs.Store
           const handle = yield* Work.submit("test")
 
+          const recover = () => Effect.succeed(count)
+
           const failure = yield* Jobs.drain({ limit: 1 }).pipe(
             Effect.provide(Jobs.worker(Work.handle(Effect.succeed))),
-            Effect.provideService(Jobs.Store, { ...storage, recover: () => Effect.succeed(count) }),
+            Effect.provideService(Jobs.Store, { ...storage, recover }),
             Effect.flip
           )
 
@@ -586,14 +598,28 @@ it.effect("measures elapsed time independently of wall clock rollback", () =>
     const wall = MutableRef.make(2_000_000_000n)
     const monotonic = MutableRef.make(0n)
 
+    const currentTimeMillisUnsafe = () => Number(MutableRef.get(wall) / 1_000_000n)
+
+    const currentTimeMillis = Effect.sync(currentTimeMillisUnsafe)
+
+    const currentTimeNanosUnsafe = () => MutableRef.get(wall)
+
+    const currentTimeNanos = Effect.sync(currentTimeNanosUnsafe)
+
+    const monotonicTimeNanosUnsafe = () => MutableRef.get(monotonic)
+
+    const monotonicTimeNanos = Effect.sync(monotonicTimeNanosUnsafe)
+
+    const sleep = () => Effect.never
+
     const clock: Clock.Clock = {
-      currentTimeMillisUnsafe: () => Number(MutableRef.get(wall) / 1_000_000n),
-      currentTimeMillis: Effect.sync(() => Number(MutableRef.get(wall) / 1_000_000n)),
-      currentTimeNanosUnsafe: () => MutableRef.get(wall),
-      currentTimeNanos: Effect.sync(() => MutableRef.get(wall)),
-      monotonicTimeNanosUnsafe: () => MutableRef.get(monotonic),
-      monotonicTimeNanos: Effect.sync(() => MutableRef.get(monotonic)),
-      sleep: () => Effect.never
+      currentTimeMillisUnsafe,
+      currentTimeMillis,
+      currentTimeNanosUnsafe,
+      currentTimeNanos,
+      monotonicTimeNanosUnsafe,
+      monotonicTimeNanos,
+      sleep
     }
 
     const metrics = yield* Effect.sync(() => {

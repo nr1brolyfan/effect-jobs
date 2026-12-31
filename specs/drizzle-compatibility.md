@@ -1,4 +1,4 @@
-# Drizzle compatibility — alpha.7
+# Drizzle compatibility — 0.2.0
 
 The [SQL execution contract](execution.md#sql-ownership-and-failure-evidence)
 depends on Effect `4.2.2` and Drizzle ORM RC.7 preview `0.0.0-preview-2d5cc5b`
@@ -6,7 +6,7 @@ from [2d5cc5bb70c47cbba6ce7c9f1a04503073b91caf](https://github.com/drizzle-team/
 Use the [immutable preview URL](https://pkg.pr.new/drizzle-team/drizzle-orm/drizzle-orm@2d5cc5bb70c47cbba6ce7c9f1a04503073b91caf)
 and verify the resolved bytes against the lock. A moving PR reference, RC
 tag or later official release needs independent qualification. For an old
-installation follow the [alpha.6 dependency contract](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/drizzle-compatibility.md).
+installation follow the [alpha.6 dependency contract](https://github.com/nr1brolyfan/effect-jobs/blob/e3b574f5dc34b5bb1d788e5499e54d60b7ce8038/specs/drizzle-compatibility.md).
 
 ## Database selection
 
@@ -31,6 +31,13 @@ writer. Runtime data operations use Drizzle builders, shared
 [selection predicates](../src/drizzle/Predicates.ts) and
 [wire validation](../src/drizzle/Wire.ts). Preserve driver parameter and
 result mapping when changing queries.
+
+Both adapters check the row count from `RETURNING` for required event,
+workflow signal, meter and schedule writes and the entire batch of routing
+requirements. A skipped required row fails the transition before commit.
+Idempotent operations such as acknowledging an already removed signal can
+affect zero rows. Keep the jobs tables free of triggers that rewrite or
+suppress data: a row count cannot verify the final contents after a trigger.
 
 ## Transaction binding
 

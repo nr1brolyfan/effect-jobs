@@ -1,9 +1,9 @@
-# Parent and child runs — alpha.7
+# Parent and child runs — 0.2.0
 
 The [execution contract](execution.md#execution-and-retention) supports one
 bounded fan-out and ordered join within one store and namespace. A handler
 returns a plan as its final value. Use [Workflow](execution.md#effect-workflow)
-for further steps. The [alpha.6 proposal](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/parent-child-flows.md)
+for further steps. The [pre-rewrite flow proposal](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/parent-child-flows.md)
 is historical design material.
 
 ## Registration

@@ -14,6 +14,7 @@ import * as MutableRef from "effect/MutableRef"
 import * as Otlp from "effect/observability/Otlp"
 import * as OtlpExporter from "effect/observability/OtlpExporter"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Record from "effect/Record"
 import * as References from "effect/References"
 import * as Schema from "effect/Schema"
@@ -183,14 +184,14 @@ it.effect.each([
     const capturedSpans = MutableRef.make<ReadonlyArray<Tracer.NativeSpan>>([])
     const capturedLogs = MutableRef.make<ReadonlyArray<ReturnType<typeof Logger.formatStructured.log>>>([])
 
-    const tracer = Tracer.make({
-      span(options) {
-        const span = new Tracer.NativeSpan(options)
-        MutableRef.update(capturedSpans, Array.append(span))
+    const captureSpan: Tracer.Tracer["span"] = (options) => {
+      const span = new Tracer.NativeSpan(options)
+      MutableRef.update(capturedSpans, Array.append(span))
 
-        return span
-      }
-    })
+      return span
+    }
+
+    const tracer = Tracer.make({ span: captureSpan })
 
     const logger = Logger.make((event) =>
       MutableRef.update(capturedLogs, Array.append(Logger.formatStructured.log(event)))
@@ -279,7 +280,7 @@ it.effect.each([
     const logs = MutableRef.get(capturedLogs)
     expect(spans).toHaveLength(1)
     const [span] = spans
-    assert.ok(span?.status._tag === "Ended")
+    assert.ok(span && Predicate.isTagged(span.status, "Ended"))
     expect(span.name).toBe("Jobs.execute")
     expect(span.status.exit).toEqual(Exit.void)
     expect(Record.fromEntries(span.attributes)).toEqual(fields)

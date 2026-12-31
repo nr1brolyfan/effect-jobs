@@ -7,7 +7,7 @@ import * as Result from "effect/Result"
 import * as Disposable from "../qualification/DisposablePostgres.ts"
 
 /** Do not read DATABASE_URL. Only hand out credentials for the verified, loopback-only child. */
-export const postgres = () => {
+const start = (storage: "tmpfs" | "profiled-tmpfs") => {
   const instance = randomUUID()
   const directory = mkdtempSync(join(tmpdir(), "effect-jobs-runtime-"))
   const credentials = join(directory, "postgres.env")
@@ -16,7 +16,7 @@ export const postgres = () => {
   const database = Disposable.container(
     `effect-jobs-${instance}`,
     { "effect-jobs.instance": instance },
-    "tmpfs"
+    storage
   )
 
   // The CLI and standalone fixtures acquire and release this resource synchronously.
@@ -42,10 +42,12 @@ export const postgres = () => {
 
     const url = Redacted.make(`postgres://postgres:${password}@127.0.0.1:${info.port}/postgres`)
 
+    const childUrl = () => Redacted.value(url)
+
     return {
       url,
       // Isolated fixture installations have independent Redacted registries.
-      childUrl: () => Redacted.value(url),
+      childUrl,
       port: info.port,
       close
     }
@@ -59,3 +61,6 @@ export const postgres = () => {
     })
   )
 }
+
+export const postgres = () => start("tmpfs")
+export const profiled = () => start("profiled-tmpfs")

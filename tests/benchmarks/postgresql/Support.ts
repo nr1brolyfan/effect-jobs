@@ -21,7 +21,8 @@ export const plan = (args: Array<string>) => {
       smoke: { type: "boolean", default: false },
       duration: { type: "string" },
       rate: { type: "string" },
-      workers: { type: "string" }
+      workers: { type: "string" },
+      capacity: { type: "string" }
     }
   })
 
@@ -36,10 +37,11 @@ export const plan = (args: Array<string>) => {
   )
 
   const workers = bounded(values.workers ?? "3", 8)
+  const capacity = bounded(values.capacity ?? "4", 32)
   const total = duration * rate
 
   return Boolean.match(total > 1_000_000, {
     onTrue: () => invalid(new RangeError("At most one million submissions per soak")),
-    onFalse: () => ({ run: values.run, duration, rate, workers, total })
+    onFalse: () => ({ run: values.run, duration, rate, workers, capacity, total })
   })
 }

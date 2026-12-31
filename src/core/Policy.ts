@@ -173,13 +173,15 @@ export const resolve = Effect.fnUntraced(function* <I, E>(identity: string, opti
 
   const fifo = options.ordering === "fifo" || options.policy?.ordering === "fifo"
 
+  const forInput = (input: I) =>
+    Effect.try({
+      try: (): Execution => ({ settings, fifo, rules: Array.map(all, (resolve) => resolve(input)) }),
+      catch: () => new Invalid({ field: "policy.key" })
+    })
+
   return {
     settings,
     fifo,
-    forInput: (input: I) =>
-      Effect.try({
-        try: (): Execution => ({ settings, fifo, rules: Array.map(all, (resolve) => resolve(input)) }),
-        catch: () => new Invalid({ field: "policy.key" })
-      })
+    forInput
   }
 })

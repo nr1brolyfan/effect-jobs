@@ -18,11 +18,12 @@ import { parseImports, type Source } from "./release-imports.ts"
 const layers = {
   codec: [],
   domain: [],
+  uuid: [],
   store: ["domain"],
-  core: ["domain", "store", "codec"],
+  core: ["domain", "store", "codec", "uuid"],
   queries: ["domain", "store"],
   client: ["domain", "store"],
-  engine: ["domain", "store", "codec", "client", "queries"],
+  engine: ["domain", "store", "codec", "client", "queries", "uuid"],
   memory: ["domain", "store", "client", "queries"],
   testing: ["store", "engine", "memory"],
   drizzle: ["domain", "store", "queries"],
@@ -40,6 +41,7 @@ const moduleLayer = Match.type<string>().pipe(
   Match.whenOr("JobPayload.ts", "JobPayloadCodec.ts", () => "codec" as const),
   Match.when("index.ts", () => "core" as const),
   Match.when("core/Store.ts", () => "store" as const),
+  Match.when("core/Uuid.ts", () => "uuid" as const),
   Match.when("storage/Client.ts", () => "client" as const),
   Match.when("storage/Queries.ts", () => "queries" as const),
   Match.when("storage/Memory.ts", () => "memory" as const),
@@ -67,6 +69,7 @@ const moduleLayer = Match.type<string>().pipe(
 const classify = (file: string): Layer => moduleLayer(String.slice(file, "src/".length))
 
 const peers: Partial<Record<Layer, ReadonlyArray<string>>> = {
+  uuid: ["effect/crypto/SecureRandom"],
   cli: ["effect/cli/Argument", "effect/cli/Command", "effect/cli/Flag"],
   workflow: [
     "effect/workflow/Activity",

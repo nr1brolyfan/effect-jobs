@@ -107,7 +107,7 @@ const reschedule = Effect.fnUntraced(function* (
   return yield* Records.save(storage, row, next, now, "Rescheduled")
 })
 
-export const change = Effect.fnUntraced(function* (
+export const changeRun = Effect.fnUntraced(function* (
   storage: Records.Storage,
   address: Model.Address | string,
   command: Model.Command,
@@ -188,7 +188,7 @@ export const make = (
 > => {
   const { client, queries: q } = storage
 
-  const cleanup = Effect.fnUntraced(function* (options: CleanupOptions) {
+  const cleanupExpired = Effect.fnUntraced(function* (options: CleanupOptions) {
     const { limit, after = 0 } = options
     const now = yield* Queries.now
     const expired = yield* q.find({ purge: now, lock: "skip", limit, after })
@@ -245,7 +245,7 @@ export const make = (
     }
   })
 
-  const delivery = Effect.fnUntraced(function* (id: string) {
+  const readDelivery = Effect.fnUntraced(function* (id: string) {
     const entry = yield* Records.byId(q, id)
 
     return yield* Option.match(Option.fromNullishOr(entry?.row), {
@@ -265,7 +265,7 @@ export const make = (
     })
   })
 
-  const release = Effect.fnUntraced(function* (
+  const releaseRun = Effect.fnUntraced(function* (
     address: Model.Address,
     token: string,
     receipt: Model.Receipt | null
@@ -309,43 +309,70 @@ export const make = (
     )
   })
 
+  const submit: Store.Service["submit"] = (mode, prepare) =>
+    client[mode](
+      Effect.gen(function* () {
+        const now = yield* Queries.now
+        const submission = yield* prepare(now)
+        const result = yield* Records.submit(storage, submission, now)
+
+        return { id: result.row.id, submission: result.submission }
+      })
+    )
+
+  const read: Store.Service["read"] = (address) =>
+    client.standalone(Effect.map(Records.lookup(q, address), (entry) => entry.row))
+
+  const exists: Store.Service["exists"] = (address) =>
+    client.standalone(
+      Boolean.match(Schema.is(Model.Id)(address.id), {
+        onTrue: () => q.exists(address),
+        onFalse: () => Effect.succeed(false)
+      })
+    )
+
+  const events: Store.Service["events"] = (address, after) =>
+    client.standalone(Effect.andThen(Records.lookup(q, address), q.events(address.id, after, 100)))
+
+  const list: Store.Service["list"] = Effect.fnUntraced(function* (filter, after) {
+    const entries = yield* q.find({ ...filter, after, limit: 101 })
+    const page = Array.take(entries, 100)
+
+    return {
+      items: Array.map(page, (entry) => Model.status(entry.row)),
+      next: cursor(page, entries.length > 100)
+    }
+  })
+
+  const change: Store.Service["change"] = (address, command) =>
+    client.standalone(changeRun(storage, address, command))
+
+  const cleanup: Store.Service["cleanup"] = (options) => client.standalone(cleanupExpired(options))
+
+  const notifications: Store.Service["notifications"] = (limit, after) =>
+    client.standalone(q.notifications(limit, after))
+
+  const delivery: Store.Service["delivery"] = (id) => client.standalone(readDelivery(id))
+
+  const acknowledge: Store.Service["acknowledge"] = (notification) =>
+    client.standalone(q.acknowledge(notification))
+
+  const release: Store.Service["release"] = (address, token, receipt) =>
+    client.standalone(releaseRun(address, token, receipt))
+
   return {
     defaultMode: client.defaultMode,
     transaction: client.transaction,
-    submit: (mode, prepare) =>
-      client[mode](
-        Effect.gen(function* () {
-          const now = yield* Queries.now
-          const submission = yield* prepare(now)
-          const result = yield* Records.submit(storage, submission, now)
-
-          return { id: result.row.id, submission: result.submission }
-        })
-      ),
-    read: (address) => client.standalone(Effect.map(Records.lookup(q, address), (entry) => entry.row)),
-    exists: (address) =>
-      client.standalone(
-        Boolean.match(Schema.is(Model.Id)(address.id), {
-          onTrue: () => q.exists(address),
-          onFalse: () => Effect.succeed(false)
-        })
-      ),
-    events: (address, after) =>
-      client.standalone(Effect.andThen(Records.lookup(q, address), q.events(address.id, after, 100))),
-    list: Effect.fnUntraced(function* (filter, after) {
-      const entries = yield* q.find({ ...filter, after, limit: 101 })
-      const page = Array.take(entries, 100)
-
-      return {
-        items: Array.map(page, (entry) => Model.status(entry.row)),
-        next: cursor(page, entries.length > 100)
-      }
-    }),
-    change: (address, command) => client.standalone(change(storage, address, command)),
-    cleanup: (options) => client.standalone(cleanup(options)),
-    notifications: (limit, after) => client.standalone(q.notifications(limit, after)),
-    delivery: (id) => client.standalone(delivery(id)),
-    acknowledge: (notification) => client.standalone(q.acknowledge(notification)),
-    release: (address, token, receipt) => client.standalone(release(address, token, receipt))
+    submit,
+    read,
+    exists,
+    events,
+    list,
+    change,
+    cleanup,
+    notifications,
+    delivery,
+    acknowledge,
+    release
   }
 }

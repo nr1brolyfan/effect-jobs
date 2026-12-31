@@ -1,7 +1,7 @@
-# Administrative operations — alpha.7
+# Administrative operations — 0.2.0
 
 Follow [administrative authority and replay](execution.md#administrative-authority-and-replay).
-Use the [alpha.6 operator contract](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/operator-contract.md)
+Use the [alpha.6 operator contract](https://github.com/nr1brolyfan/effect-jobs/blob/e3b574f5dc34b5bb1d788e5499e54d60b7ce8038/specs/operator-contract.md)
 for outstanding requests against old storage.
 
 ## Admission

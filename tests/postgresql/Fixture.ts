@@ -14,6 +14,7 @@ export const connect = (instance: ReturnType<typeof Database.postgres>) =>
 
 const ready = Effect.gen(function* () {
   const db = yield* Pg.makeWithDefaults()
+  // oxlint-disable-next-line effect-jobs/no-raw-sql -- Probe the connection before any tables exist.
   yield* db.execute(sql`select 1`)
 })
 
@@ -25,6 +26,7 @@ export const migrate = (statements: ReadonlyArray<string> = Postgres.migration) 
     const db = yield* Pg.makeWithDefaults()
 
     yield* db.transaction((tx) =>
+      // oxlint-disable-next-line effect-jobs/no-raw-sql -- Apply the registered migration statements byte for byte.
       Effect.forEach(statements, (statement) => tx.execute(sql.raw(statement)), { discard: true })
     )
 

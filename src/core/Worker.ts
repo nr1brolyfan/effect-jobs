@@ -5,6 +5,7 @@ import * as Context from "effect/Context"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
+import * as Filter from "effect/Filter"
 import * as Layer from "effect/Layer"
 import * as Match from "effect/Match"
 import * as Metric from "effect/Metric"
@@ -17,6 +18,7 @@ import * as Semaphore from "effect/Semaphore"
 import * as Tracer from "effect/Tracer"
 import * as Catalog from "./Catalog.ts"
 import type { Contract } from "./Codec.ts"
+import * as Contenders from "./Contenders.ts"
 import { Invalid, StorageError } from "./Errors.ts"
 import * as Executor from "./Executor.ts"
 import type * as Job from "./Job.ts"
@@ -34,6 +36,7 @@ import {
 import * as Telemetry from "./Telemetry.ts"
 import * as Time from "./Time.ts"
 import type { Trigger } from "./Trigger.ts"
+import * as Uuid from "./Uuid.ts"
 
 export interface WorkerOptions {
   readonly id?: string
@@ -69,6 +72,20 @@ export class Worker extends Context.Service<Worker, Service>()("effect-jobs/Work
 
 export const Batch = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))
 
+const makeCursors = () => ({
+  candidates: MutableRef.make(Option.none<Cursor>()),
+  routes: MutableRef.make(0)
+})
+
+const ScanCursors = Context.Reference<Option.Option<ReturnType<typeof makeCursors>>>(
+  "effect-jobs/Worker/ScanCursors",
+  { defaultValue: Option.none }
+)
+
+/** Rebuild the worker on each pass while retaining only its bounded scan positions. */
+export const resumeScans = <E, R>(installation: Layer.Layer<Worker, E, R>) =>
+  installation.pipe(Layer.provide(Layer.succeed(ScanCursors, Option.some(makeCursors()))))
+
 type Component<R> = Catalog.Binding<Contract, R> | Trigger<R>
 type Requirements<C> =
   C extends Trigger<infer R> ? R : Exclude<Catalog.Requirements<C>, Scope.Scope | Tracer.ParentSpan>
@@ -76,6 +93,7 @@ type Requirements<C> =
 // Keep dependencies of the installed handlers, but never pin the installing
 // request's parent span, annotations or resource scope for a later invocation.
 const services = Context.omit(
+  ScanCursors,
   Scope.Scope,
   Clock.Clock,
   Tracer.Tracer,
@@ -91,8 +109,7 @@ const services = Context.omit(
 )
 
 const configure = Effect.fnUntraced(function* (options: WorkerOptions) {
-  // oxlint-disable-next-line effecttsgo/crypto-random-uuid-in-effect -- Generate a secure identifier without adding an unstable crypto service to the portable worker.
-  const id = options.id ?? globalThis.crypto.randomUUID()
+  const id = options.id ?? (yield* Uuid.v4)
   const capacity = options.capacity ?? 10
   const lease = yield* Time.millis(options.lease ?? "1 minute", "lease")
   const heartbeat = yield* Time.millis(options.heartbeat ?? Math.floor(lease / 3), "heartbeat")
@@ -112,8 +129,7 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
   const storage = yield* Store
   const options = yield* configure(config)
   const context = services(yield* Effect.context<R>()).pipe(Context.omit(Tracer.ParentSpan))
-  const bindings = Array.filter(entries, (entry) => entry._tag !== "Trigger")
-  const triggers = Array.filter(entries, (entry) => entry._tag === "Trigger")
+  const [triggers, bindings] = Array.partition(entries, Filter.tagged<Component<R>>()("Trigger"))
   yield* Catalog.check(bindings)
   const handlers = Catalog.flatten(bindings)
   const jobs = Array.map(handlers, (handler) => handler.job)
@@ -142,13 +158,13 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
   )
 
   const capacity = yield* Semaphore.make(options.capacity)
+  const withPage = Contenders.forStore(storage)
   const observe = storage.nextWakeUp(jobs)
 
   const routing = (scope: Scope.Scope) =>
     Routing.make(scope, storage, compiled, options.capacity, options.poll)
 
-  const continuation = MutableRef.make(Option.none<Cursor>())
-  const routeContinuation = MutableRef.make(0)
+  const cursors = Option.getOrElse(yield* ScanCursors, makeCursors)
 
   const cycle = Effect.fnUntraced(function* (
     input: DrainOptions,
@@ -167,13 +183,13 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
     })
 
     // Keep progress accessible even when a timed drain interrupts the scan.
-    const nextRoute = MutableRef.make(MutableRef.getAndSet(routeContinuation, 0))
+    const nextRoute = MutableRef.make(MutableRef.getAndSet(cursors.routes, 0))
     const counts = MutableRef.make({ recovered: 0, triggered: 0, started: 0, settled: 0 })
     const remaining = () => limit - MutableRef.get(counts).started
     const scans = MutableRef.make(Math.max(100, 4 * limit))
     const routeScans = MutableRef.make(MutableRef.get(scans))
     // Busy keys that fill a complete scan must not hide independent work on every poll.
-    const cursor = MutableRef.make(MutableRef.getAndSet(continuation, Option.none()))
+    const cursor = MutableRef.make(MutableRef.getAndSet(cursors.candidates, Option.none()))
     const resume = MutableRef.make(Option.isSome(MutableRef.get(cursor)))
 
     const onClaim = () => {
@@ -184,34 +200,31 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
       const before = MutableRef.get(counts).started
       const waiting = yield* Clock.monotonicTimeNanos
 
-      yield* Effect.forEach(
-        candidates,
-        (ticket) =>
-          capacity.withPermit(
-            Effect.suspend(() =>
-              Option.match(
-                Option.fromUndefinedOr(compiled.get(Model.identity(ticket.row))).pipe(
-                  Option.filter(() => !stopping?.())
-                ),
-                {
-                  onNone: () => Effect.void,
-                  onSome: (handler) =>
-                    Effect.andThen(
-                      Telemetry.acquired(waiting),
-                      Executor.run(storage, options, handler, ticket, onClaim)
-                    ).pipe(
-                      Effect.map((outcome) => {
-                        MutableRef.update(counts, (c) => ({
-                          ...c,
-                          settled: c.settled + Number(outcome !== undefined && outcome !== "Lost")
-                        }))
-                      })
-                    )
-                }
-              )
-            )
+      const run = Effect.fnUntraced(function* (ticket: Ticket) {
+        yield* Option.match(
+          Option.fromUndefinedOr(compiled.get(Model.identity(ticket.row))).pipe(
+            Option.filter(() => !stopping?.())
           ),
-        { concurrency: options.capacity, discard: true }
+          {
+            onNone: () => Effect.void,
+            onSome: Effect.fnUntraced(function* (handler) {
+              yield* Telemetry.acquired(waiting)
+              const outcome = yield* Executor.run(storage, options, handler, ticket, onClaim)
+
+              MutableRef.update(counts, (c) => ({
+                ...c,
+                settled: c.settled + Number(outcome !== undefined && outcome !== "Lost")
+              }))
+            })
+          }
+        )
+      })
+
+      yield* withPage("claim", candidates, (attempt) =>
+        Effect.forEach(candidates, (ticket) => capacity.withPermit(attempt(ticket, run(ticket))), {
+          concurrency: options.capacity,
+          discard: true
+        })
       )
 
       MutableRef.set(
@@ -364,10 +377,12 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
           )
         )
 
-        yield* Effect.forEach(pending, (ticket) => routes.start(ticket, now()), {
-          concurrency: options.capacity,
-          discard: true
-        })
+        yield* withPage("route", pending, (attempt) =>
+          Effect.forEach(pending, (ticket) => attempt(ticket, routes.start(ticket, now())), {
+            concurrency: options.capacity,
+            discard: true
+          })
+        )
 
         yield* Effect.sync(() => {
           const end = Option.match(Array.last(pending), {
@@ -420,7 +435,7 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
       const next = MutableRef.get(nextRoute)
 
       MutableRef.set(
-        routeContinuation,
+        cursors.routes,
         Boolean.match(progress.started === 0, {
           onTrue: () => routes.resume() ?? next,
           onFalse: () => next
@@ -434,7 +449,7 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
         onNone: () => undefined,
         onSome: ({ sequence, row }) =>
           MutableRef.set(
-            continuation,
+            cursors.candidates,
             Option.some({
               sequence,
               row: { priority: row.priority, availableAt: row.availableAt }
@@ -491,11 +506,16 @@ const install = Effect.fnUntraced(function* <R>(entries: ReadonlyArray<Component
 
   const time = (observation: Observation) => observation.nextWakeUp
 
+  const nextWakeUp = Effect.map(observe, time)
+
+  const synchronize: Service["synchronize"] = (schedule) =>
+    Effect.map(storage.nextWakeUp(jobs, schedule), time)
+
   return Worker.of({
     drain,
-    nextWakeUp: Effect.map(observe, time),
+    nextWakeUp,
     run,
-    synchronize: (schedule) => Effect.map(storage.nextWakeUp(jobs, schedule), time)
+    synchronize
   })
 })
 

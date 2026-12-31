@@ -1,10 +1,11 @@
 import { beforeAll, assert, expect, it } from "@effect/vitest"
-import { and, eq, sql } from "drizzle-orm"
+import { and, eq, lte, sql } from "drizzle-orm"
 import { boolean, integer, pgTable, text } from "drizzle-orm/pg-core"
 import * as Pg from "drizzle-orm/postgres/effect"
 import * as A from "effect/Array"
 import * as Boolean from "effect/Boolean"
 import * as Cause from "effect/Cause"
+import * as Clock from "effect/Clock"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -17,12 +18,14 @@ import * as Ref from "effect/Ref"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import { clock, events, operations, runs } from "../../src/drizzle/PostgresTables.ts"
+import * as TestClock from "effect/testing/TestClock"
+import { clock, events, meters, operations, runs } from "../../src/drizzle/PostgresTables.ts"
 import { Job, Jobs, Policy } from "../../src/index.ts"
 import * as Postgres from "../../src/Postgres.ts"
 import * as Fixture from "../postgresql/Fixture.ts"
 import * as CommitLoss from "./CommitLoss.ts"
 import type * as Database from "./Database.ts"
+import * as RequiredWrites from "./RequiredWrites.ts"
 import * as Storage from "./Storage.ts"
 import * as Transactions from "./Transactions.ts"
 
@@ -60,12 +63,19 @@ beforeAll(() =>
 
         yield* db.transaction((tx) =>
           Effect.gen(function* () {
+            // oxlint-disable-next-line effect-jobs/no-raw-sql -- Apply the registered migration statements byte for byte.
             yield* Effect.forEach(Postgres.migration, (statement) => tx.execute(sql.raw(statement)), {
               discard: true
             })
 
+            // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the orders table with application-owned DDL.
             yield* tx.execute(sql`create table orders (id integer primary key, note text not null)`)
 
+            // oxlint-disable-next-line effect-jobs/no-raw-sql -- PostgreSQL requires a trigger function to suppress a row write.
+            yield* tx.execute(sql`create function omit_write() returns trigger
+              language plpgsql as $$ begin return null; end $$`)
+
+            // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the receipts table with application-owned DDL.
             yield* tx.execute(sql`create table receipts (
               space text not null, run_id text not null, expired boolean not null,
               primary key (space, run_id), foreign key (space, run_id) references ej_runs(space, id)
@@ -75,6 +85,32 @@ beforeAll(() =>
       })
     )
   })
+)
+
+RequiredWrites.suite(
+  ({ table, action, when }, test) =>
+    withDatabase(
+      Effect.gen(function* () {
+        const db = yield* Pg.makeWithDefaults()
+        const namespace = `omit-${table}-${action}`
+        const layer = RequiredWrites.provide(Postgres.layer(db, { namespace }))
+
+        // oxlint-disable-next-line effect-jobs/no-raw-sql -- Trigger events require a keyword from the fixed fault matrix.
+        const event = sql.raw(action)
+        // oxlint-disable-next-line effect-jobs/no-raw-sql -- The trigger predicate is fixed by the test and cannot use bind parameters.
+        const predicate = sql.raw(when ?? "true")
+
+        // oxlint-disable-next-line effect-jobs/no-raw-sql -- Simulate a skipped write with a database trigger.
+        yield* db.execute(sql`create trigger omit before ${event} on ${sql.identifier(table)}
+          for each row when (${predicate}) execute function omit_write()`)
+
+        yield* Effect.provide(test, layer).pipe(
+          // oxlint-disable-next-line effect-jobs/no-raw-sql -- Remove the fault injection trigger before the next test.
+          Effect.ensuring(db.execute(sql`drop trigger omit on ${sql.identifier(table)}`).pipe(Effect.orDie))
+        )
+      })
+    ),
+  "update"
 )
 
 Storage.suite((namespace, test, cleanup) =>
@@ -160,12 +196,7 @@ it.live("joins Drizzle application writes and submissions on one connection and 
 
         expect(rollback).toBe("business rollback")
 
-        expect(
-          yield* db
-            .select()
-            .from(orders)
-            .where(sql`${orders.id} <= 3`)
-        ).toEqual([{ id: 1, note: "created" }])
+        expect(yield* db.select().from(orders).where(lte(orders.id, 3))).toEqual([{ id: 1, note: "created" }])
 
         expect((yield* Jobs.drain()).started).toBe(1)
         expect(yield* handle.await).toBe("sent:1")
@@ -185,6 +216,158 @@ it.live("joins Drizzle application writes and submissions on one connection and 
 
 const connection = () => Pg.DrizzlePostgresClient.layer({ url: databaseUrl(), maxConnections: 1 })
 
+const skewedWorker = Effect.fnUntraced(function* (
+  namespace: string,
+  id: string,
+  now: number,
+  wake: Postgres.Options["wake"] = () => Effect.void
+) {
+  const db = yield* Effect.provide(Pg.makeWithDefaults(), yield* Layer.build(connection()))
+  const wall = yield* TestClock.make()
+  // Keep the heartbeat and handler timeout independent of wall-clock jumps.
+  const timers = yield* TestClock.make()
+  const sleep: (typeof timers)["sleep"] = (duration) => timers.sleep(duration)
+
+  const invocationClock: Clock.Clock = { ...wall, sleep }
+  yield* wall.setTime(now)
+  const entered = yield* Deferred.make<Job.Current["Service"]>()
+  const finish = yield* Deferred.make<void>()
+
+  const work = Send.handle(
+    () =>
+      Effect.gen(function* () {
+        yield* Deferred.succeed(entered, yield* Job.Current)
+        yield* Deferred.await(finish)
+
+        return id
+      }),
+    { concurrency: 1, recoveryAttempts: 1 }
+  )
+
+  const heartbeat = 3_000
+  const worker = Jobs.worker(work, { id, lease: 10_000, heartbeat })
+
+  const services = yield* Layer.build(
+    Layer.merge(Jobs.client(Send), worker).pipe(Layer.provideMerge(Postgres.layer(db, { namespace, wake })))
+  )
+
+  const run = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+    body.pipe(Effect.provide(services), Effect.provideService(Clock.Clock, invocationClock))
+
+  const store = yield* run(Jobs.Store)
+
+  const read = (id: string) => run(store.read(id))
+
+  const finishRun = Effect.asVoid(Deferred.succeed(finish, undefined))
+
+  return {
+    wall,
+    run,
+    heartbeat: timers.adjust(heartbeat),
+    drain: run(Jobs.drain({ limit: 1 })),
+    recover: run(store.recover([Send], 1)),
+    read,
+    entered: Deferred.await(entered),
+    finish: finishRun,
+    permits: db.select({ used: meters.used }).from(meters).where(eq(meters.space, namespace))
+  }
+})
+
+it.live("keeps a late PostgreSQL renewal and settlement when a skewed peer loses recovery", () =>
+  Effect.gen(function* () {
+    const staged = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    const namespace = "skew-owner"
+
+    // Hold the renewal's row lock while the peer can still see the expired lease.
+    const owner = yield* skewedWorker(namespace, "owner", 5_000, (at) =>
+      Deferred.succeed(staged, undefined).pipe(
+        Effect.andThen(Deferred.await(release)),
+        Effect.when(Effect.succeed(at === 26_000)),
+        Effect.asVoid
+      )
+    )
+
+    const peer = yield* skewedWorker(namespace, "peer", 15_000)
+    const handle = yield* owner.run(Jobs.transaction(Send.submit(1)))
+    const first = yield* Effect.forkChild(owner.drain)
+    yield* owner.entered
+    yield* owner.wall.setTime(16_000)
+    yield* owner.heartbeat
+    yield* Deferred.await(staged)
+    expect(yield* peer.run(handle.status)).toMatchObject({ leaseUntil: 15_000, revision: 2 })
+    expect(yield* peer.recover).toBe(0)
+    yield* Deferred.succeed(release, undefined)
+    // The owner's single connection serializes this read behind the renewal commit.
+    expect(yield* owner.run(handle.status)).toMatchObject({ leaseUntil: 26_000, revision: 2 })
+    yield* peer.wall.setTime(25_999)
+    expect(yield* peer.recover).toBe(0)
+    yield* owner.wall.setTime(26_001)
+    yield* owner.finish
+    expect(yield* Fiber.join(first)).toMatchObject({ started: 1, settled: 1, recovered: 0 })
+    yield* peer.wall.setTime(30_000)
+    expect(yield* peer.recover).toBe(0)
+    expect(yield* peer.run(handle.await)).toBe("owner")
+    expect(yield* peer.permits).toEqual([{ used: 0 }])
+
+    expect(yield* peer.run(Stream.runCollect(handle.events))).toMatchObject([
+      { cursor: 1, action: "Submitted", at: 5_000 },
+      { cursor: 2, action: "Claimed", at: 5_000 },
+      { cursor: 3, action: "Settled", at: 26_001, state: "Succeeded" }
+    ])
+  }).pipe(Effect.timeout("10 seconds"))
+)
+
+it.live.each(["heartbeat", "settlement"] as const)(
+  "fences a stale PostgreSQL %s after a skewed peer recovers and clocks move backward",
+  (operation) =>
+    Effect.gen(function* () {
+      const namespace = `skew-${operation}`
+      const owner = yield* skewedWorker(namespace, "owner", 5_000)
+      const peer = yield* skewedWorker(namespace, "peer", 15_000)
+      const handle = yield* owner.run(Jobs.transaction(Send.submit(1)))
+      const first = yield* Effect.forkChild(owner.drain)
+      const stale = yield* owner.entered
+      yield* peer.wall.setTime(14_999)
+      expect(yield* peer.drain).toMatchObject({ observedAt: 14_999, recovered: 0, started: 0 })
+      yield* peer.wall.adjust(1)
+      const second = yield* Effect.forkChild(peer.drain)
+      expect(yield* peer.entered).toMatchObject({ id: handle.id, attempt: 2 })
+      yield* owner.wall.setTime(4_000)
+      const progress = stale.progress({ completed: 1, total: 1 })
+      expect((yield* owner.run(Effect.flip(progress)))._tag).toBe("LeaseLost")
+
+      yield* Boolean.match(operation === "heartbeat", {
+        onTrue: () => owner.heartbeat,
+        onFalse: () => owner.finish
+      })
+
+      expect(yield* Fiber.join(first)).toMatchObject({ started: 1, settled: 0 })
+      expect(yield* owner.permits).toEqual([{ used: 1 }])
+
+      expect(yield* owner.read(handle.id)).toMatchObject({
+        state: "Running",
+        revision: 4,
+        leaseUntil: 25_000,
+        details: { worker: "peer", generation: 2, attempt: 2, recoveries: 1, progress: null }
+      })
+
+      yield* peer.wall.setTime(6_000)
+      yield* peer.finish
+      expect(yield* Fiber.join(second)).toMatchObject({ started: 1, recovered: 1, settled: 1 })
+      expect(yield* owner.run(handle.await)).toBe("peer")
+      expect(yield* owner.permits).toEqual([{ used: 0 }])
+
+      expect(yield* owner.run(Stream.runCollect(handle.events))).toMatchObject([
+        { cursor: 1, action: "Submitted", at: 5_000, attempt: 0 },
+        { cursor: 2, action: "Claimed", at: 5_000, attempt: 1 },
+        { cursor: 3, action: "Recovered", at: 15_000, attempt: 1 },
+        { cursor: 4, action: "Claimed", at: 15_000, attempt: 2 },
+        { cursor: 5, action: "Settled", at: 6_000, attempt: 2, state: "Succeeded" }
+      ])
+    }).pipe(Effect.timeout("10 seconds"))
+)
+
 it.live(
   "proves session and XID identity, hides pending writes from an independent pool and rolls back with Drizzle",
   () =>
@@ -198,7 +381,9 @@ it.live(
           const layer = Jobs.client(Send).pipe(Layer.provide(Postgres.layer(db, { namespace })))
 
           const identity = {
+            // oxlint-disable-next-line effect-jobs/no-raw-sql -- Observe physical PostgreSQL session identity across transactions.
             pid: sql<number>`pg_backend_pid()`.mapWith(Number),
+            // oxlint-disable-next-line effect-jobs/no-raw-sql -- Compare server transaction IDs across nested savepoints.
             xid: sql<string>`pg_current_xact_id()::text`
           }
 
@@ -516,6 +701,7 @@ it.live("preserves the original error and poisons an outer boundary after a fail
               Effect.gen(function* () {
                 yield* Send.submit(2)
                 // Force a real transaction-control error at the pinned driver's boundary.
+                // oxlint-disable-next-line effect-jobs/no-raw-sql -- Invalidate the driver savepoint to exercise rollback failure handling.
                 yield* db.execute(sql`release savepoint effect_sql_1`)
 
                 return yield* Effect.fail("inner error" as const)
@@ -524,6 +710,7 @@ it.live("preserves the original error and poisons an outer boundary after a fail
           )
 
           assert(Exit.isFailure(failed), "Expected the inner transaction to fail")
+          expect(Cause.hasDies(failed.cause)).toBe(false)
           const errors = A.map(A.filter(failed.cause.reasons, Cause.isFailReason), (reason) => reason.error)
 
           expect(errors).toEqual([
@@ -539,6 +726,7 @@ it.live("preserves the original error and poisons an outer boundary after a fail
 
       expect(yield* db.select().from(runs).where(eq(runs.space, namespace))).toEqual([])
 
+      // oxlint-disable-next-line effect-jobs/no-raw-sql -- Invalidate the driver savepoint to exercise rollback failure handling.
       yield* Transactions.interruptedRollback(db.execute(sql`release savepoint effect_sql_1`)).pipe(
         Effect.provide(layer)
       )
@@ -562,6 +750,7 @@ it.live("cancels a witnessed query, preserves the rollback failure on session lo
             .insert(orders)
             .values({ id: 20, note: "test" })
             .returning({
+              // oxlint-disable-next-line effect-jobs/no-raw-sql -- Observe physical PostgreSQL session identity across transactions.
               pid: sql<number>`pg_backend_pid()`.mapWith(Number)
             })
 
@@ -599,6 +788,7 @@ it.live("cancels a witnessed query, preserves the rollback failure on session lo
               Effect.gen(function* () {
                 const pid = yield* created
                 yield* Deferred.succeed(entered, pid)
+                // oxlint-disable-next-line effect-jobs/no-raw-sql -- Block a live server query until the client interrupts it.
                 yield* db.select({ wait: sql`pg_sleep(20)` }).from(clock)
               })
             )
@@ -615,6 +805,7 @@ it.live("cancels a witnessed query, preserves the rollback failure on session lo
             Jobs.transaction(
               Effect.gen(function* () {
                 const next = yield* created
+                // oxlint-disable-next-line effect-jobs/no-raw-sql -- Force PostgreSQL to terminate this idle transaction.
                 yield* db.execute(sql`set local idle_in_transaction_session_timeout='200ms'`)
                 yield* waitFor(next, false)
 

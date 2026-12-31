@@ -22,26 +22,27 @@ const transforms: Plugin = stylex.vite({
   cssInjectionTarget: (file: string) => /\/Playback\.[^/]+\.css$/.test(file)
 })
 
-const generateBundle =
+const originalGenerateBundle =
   (typeof transforms.generateBundle === "function" && transforms.generateBundle) || undefined
 
-const writeBundle = (typeof transforms.writeBundle === "function" && transforms.writeBundle) || undefined
+const originalWriteBundle =
+  (typeof transforms.writeBundle === "function" && transforms.writeBundle) || undefined
 
-const extraction: Plugin = {
-  ...transforms,
-  generateBundle(options, bundle, isWrite) {
-    return Boolean.match(this.environment.name === "prerender", {
-      onTrue: () => generateBundle?.call(this, options, bundle, isWrite),
-      onFalse: () => undefined
-    })
-  },
-  writeBundle(options, bundle) {
-    return Boolean.match(this.environment.name === "prerender", {
-      onTrue: () => writeBundle?.call(this, options, bundle),
-      onFalse: () => undefined
-    })
-  }
+const generateBundle: Plugin["generateBundle"] = function (options, bundle, isWrite) {
+  return Boolean.match(this.environment.name === "prerender", {
+    onTrue: () => originalGenerateBundle?.call(this, options, bundle, isWrite),
+    onFalse: () => undefined
+  })
 }
+
+const writeBundle: Plugin["writeBundle"] = function (options, bundle) {
+  return Boolean.match(this.environment.name === "prerender", {
+    onTrue: () => originalWriteBundle?.call(this, options, bundle),
+    onFalse: () => undefined
+  })
+}
+
+const extraction: Plugin = { ...transforms, generateBundle, writeBundle }
 
 export default defineConfig({
   site: "https://effect-jobs.dev",

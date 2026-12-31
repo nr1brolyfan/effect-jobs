@@ -318,6 +318,198 @@ it("allows Effect methods, primitive labels and one explained exception", () => 
   expect(result.status, result.output).toBe(0)
 }, 30_000)
 
+it("rejects raw SQL tags, escape hatches, query text and migration batches", () => {
+  const result = probe(
+    `import { sql as fragment } from "drizzle-orm"
+     import * as Drizzle from "drizzle-orm"
+     declare const db: { exec: (query: string) => void }
+     declare const sql: { unsafe: (query: string) => void }
+     declare const text: string
+     export const expression = fragment<number>\`1\`
+     export const query = Drizzle.sql\`SELECT * FROM jobs\`
+     export const dynamic = fragment.raw(text)
+     export const other = Drizzle.sql["raw"]("delete from jobs")
+     sql.unsafe(text)
+     db.exec("BEGIN IMMEDIATE")
+     export const clock = "SELECT now()"
+     export const cte = "WITH ids AS (SELECT id FROM jobs) SELECT * FROM ids"
+     export const find = \`SELECT id FROM jobs WHERE key = \${text}\`
+     export const migration = ["CREATE TABLE jobs (id int)", "CREATE INDEX ids ON jobs(id)"]`,
+    "oxlint"
+  )
+
+  expect(result.status).not.toBe(0)
+
+  expect(
+    Arr.fromIterable(Str.matchAll(result.output, /effect-jobs\(no-raw-sql\)/g)),
+    result.output
+  ).toHaveLength(10)
+}, 30_000)
+
+it("rejects inline methods and Effect implementations in object definitions and services", () => {
+  const result = probe(
+    `import * as E from "effect/Effect"
+     import * as Layer from "effect/Layer"
+     import * as Context from "effect/Context"
+     import { pipe } from "effect/Function"
+     const key = Symbol()
+     const read = E.succeed(1)
+     class Store extends Context.Service<Store, { read: () => number }>()("Store") {}
+     export const make = () => {
+       return {
+         examine: E.fnUntraced(function* () { return yield* E.succeed(1) }),
+         traced: E.fn("traced")(function* () { return yield* E.succeed(2) }),
+         count: E.gen(function* () { return yield* E.succeed(3) }).pipe(E.asVoid),
+         run: () => 1,
+         nested: { save: function () {} },
+         ["remove"]: () => 2,
+         [key]: () => 3,
+         mapped: read.pipe(E.map((n) => n + 1)),
+         piped: pipe(E.sync(() => 4), E.asVoid),
+         refresh() {}
+       }
+     }
+     export const implicit = () => ({ fetch: E.sync(() => 1) } as const)
+     export const live = Layer.succeed(Store, { read: () => 1 })
+     export const service = Store.of({ read: () => 2 })`,
+    "oxlint"
+  )
+
+  expect(result.status).not.toBe(0)
+
+  expect(
+    Arr.fromIterable(Str.matchAll(result.output, /effect-jobs\(no-inline-object-implementation\)/g)),
+    result.output
+  ).toHaveLength(13)
+}, 30_000)
+
+it("accepts named implementations, combinator callbacks, builders and justified SQL", () => {
+  const result = probe(
+    `import * as Effect from "effect/Effect"
+     import * as Option from "effect/Option"
+     import { eq, sql } from "drizzle-orm"
+     import { integer, sqliteTable } from "drizzle-orm/sqlite-core"
+     const jobs = sqliteTable("jobs", { id: integer("id") })
+     const examine = Effect.fnUntraced(function* () { return yield* Effect.succeed(1) })
+     const read = () => Option.match(Option.some(1), { onSome: (n) => n + 1, onNone: () => 0 })
+     export const make = () => ({ examine, read, inspect: examine, get count() { return read() } })
+     export const filter = eq(jobs.id, 1)
+     export const metadata = { valid: Effect.isEffect(examine()) }
+     export const label = "Select the job to inspect."
+     export const raw = String.raw\`a path\`
+     // oxlint-disable-next-line effect-jobs/no-raw-sql -- Bootstrap the test schema.
+     export const create = sql\`create table jobs(id integer)\``,
+    "oxlint"
+  )
+
+  expect(result.status, result.output).toBe(0)
+}, 30_000)
+
+it("rejects manual tag checks, literal variants and inline tagged unions", () => {
+  const result = probe(
+    `import * as Effect from "effect/Effect"
+     import * as Match from "effect/Match"
+     export type State = { readonly _tag: "Ready" } | { "_tag": "Done"; value: number }
+     declare const state: State
+     declare const maybe: State | undefined
+     export const ready = state._tag === "Ready"
+     export const reversed = "Done" !== maybe?.["_tag"]
+     export const loose = (state["_tag"] as string) == "Ready"
+     export const dynamic = maybe?._tag != state._tag
+     export const make = (value: number) => ({ _tag: "Done" as const, value })
+     export const refused = Effect.fail({ ["_tag"]: "Rejected" })
+     export const nested = { body: { "_tag": \`Ready\` } }
+     export const mapped = Match.value(state).pipe(
+       Match.when({ _tag: "Ready" }, () => ({ _tag: "Done", value: 1 }))
+     )
+     const reused = { _tag: "Ready" }
+     export const output = reused`,
+    "oxlint"
+  )
+
+  expect(result.status).not.toBe(0)
+
+  expect(
+    Arr.fromIterable(Str.matchAll(result.output, /effect-jobs\(no-manual-tag-comparison\)/g)),
+    result.output
+  ).toHaveLength(4)
+
+  expect(
+    Arr.fromIterable(Str.matchAll(result.output, /effect-jobs\(no-manual-tag-construction\)/g)),
+    result.output
+  ).toHaveLength(5)
+
+  expect(
+    Arr.fromIterable(Str.matchAll(result.output, /effect-jobs\(no-manual-tagged-union\)/g)),
+    result.output
+  ).toHaveLength(1)
+}, 30_000)
+
+it("requires catchTags for Effect APIs with a plural form, including renamed imports", () => {
+  const result = probe(
+    `import * as E from "effect/Effect"
+     import * as Fx from "effect"
+     import { Stream as S } from "effect"
+     import { catchTag as recover } from "effect/Effect"
+     import * as Http from "effect/http/HttpClient"
+     export const a = E.catchTag
+     export const b = Fx.Effect["catchTag"]
+     export const { catchTag: c } = S
+     export const d = recover
+     export const e = Http.catchTag
+     declare const read: E.Effect<void, { readonly _tag: "Missing" }>
+     export const f = read.pipe(E.catchTag("Missing", () => E.void))`,
+    "oxlint"
+  )
+
+  expect(result.status).not.toBe(0)
+
+  expect(
+    Arr.fromIterable(Str.matchAll(result.output, /effect-jobs\(no-catch-tag\)/g)),
+    result.output
+  ).toHaveLength(6)
+}, 30_000)
+
+it("allows Effect constructors, matching, assertion patterns, projections and unrelated APIs", () => {
+  const result = probe(
+    `import * as Data from "effect/Data"
+     import * as Effect from "effect/Effect"
+     import * as Layer from "effect/Layer"
+     import * as M from "effect/Match"
+     import * as Schema from "effect/Schema"
+     import { expect } from "vitest"
+     class Missing extends Data.TaggedError("Missing")<{}> {}
+     export class Invalid extends Schema.TaggedError<Invalid>()("Invalid", { id: Schema.String }) {}
+     export const shape = Schema.Struct({ _tag: Schema.tag("Success"), value: Schema.Number })
+     export type Token = { readonly _tag: "Token" } | undefined
+     type State = Data.TaggedEnum<{ Ready: {}; Done: { value: number } }>
+     const State = Data.taggedEnum<State>()
+     export const ready = State.Ready()
+     export const check = State.$is("Ready")
+     export const inspect = (state: State) => M.value(state).pipe(
+       M.tag("Ready", () => 0),
+       M.tag("Done", (done) => done.value),
+       M.exhaustive
+     )
+     export const nested = M.value({ state: ready }).pipe(
+       M.when({ state: { _tag: "Ready" } }, () => true),
+       M.orElse(() => false)
+     )
+     const expected = { _tag: "Ready" }
+     expect(ready).toMatchObject(expected)
+     expect([ready]).toEqual([{ _tag: "Ready" }])
+     export const label = ready._tag
+     export const projection = { _tag: ready._tag }
+     export const recovered = Effect.fail(new Missing()).pipe(Effect.catchTags({ Missing: () => Effect.void }))
+     export const layerHandler = Layer.catchTag
+     export const foreign = (Effect: { catchTag: string }) => Effect.catchTag
+     export const property = (input: { name: string }) => input.name === "_tag"`,
+    "oxlint"
+  )
+
+  expect(result.status, result.output).toBe(0)
+}, 30_000)
+
 it("requires a reason and a single rule on the next line", () => {
   const result = probe(
     `// oxlint-disable-next-line effect-jobs/no-if

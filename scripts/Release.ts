@@ -23,7 +23,7 @@ export const checkManifest = () => {
   assert.strictEqual(process.version, "v24.15.0")
   assert.strictEqual(String.trim(execFileSync("npm", ["--version"], { encoding: "utf8" })), "11.12.1")
   assert.strictEqual(manifest.name, "effect-jobs")
-  assert.strictEqual(manifest.version, "0.1.0-alpha.7")
+  assert.strictEqual(manifest.version, "0.2.0")
   assert.strictEqual(manifest.private, false)
   assert.strictEqual(manifest.type, "module")
   assert.strictEqual(manifest.sideEffects, false)
@@ -32,7 +32,7 @@ export const checkManifest = () => {
   assert.deepEqual(manifest.publishConfig, {
     access: "public",
     registry: "https://registry.npmjs.org",
-    tag: "alpha"
+    tag: "latest"
   })
 
   assert.deepEqual(Record.fromEntries(Array.map(modules, (entry) => [entry.subpath, entry.source])), {

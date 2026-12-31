@@ -18,6 +18,7 @@ import * as Tracer from "effect/Tracer"
 import { vi } from "vitest"
 import { Job, Jobs } from "../../src/index.ts"
 import * as Sqlite from "../../src/Sqlite.ts"
+import * as RequiredWrites from "./RequiredWrites.ts"
 import * as Storage from "./Storage.ts"
 import * as Transactions from "./Transactions.ts"
 
@@ -29,8 +30,10 @@ const database = Effect.gen(function* () {
 
   yield* db.transaction((tx) =>
     Effect.gen(function* () {
+      // oxlint-disable-next-line effect-jobs/no-raw-sql -- Apply the registered migration statements byte for byte.
       yield* Effect.forEach(Sqlite.migration, (statement) => tx.run(sql.raw(statement)), { discard: true })
 
+      // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the orders table with application-owned DDL.
       yield* tx.run(sql`create table orders (id integer primary key, note text not null)`)
     })
   )
@@ -40,10 +43,30 @@ const database = Effect.gen(function* () {
 
 const memory = (foreignKeys: boolean) => BunDb.layer({ filename: ":memory:", foreignKeys })
 
+RequiredWrites.suite(
+  ({ table, action, when }, test) =>
+    Effect.gen(function* () {
+      const db = yield* database
+
+      // oxlint-disable-next-line effect-jobs/no-raw-sql -- Trigger events require a keyword from the fixed fault matrix.
+      const event = sql.raw(action)
+      // oxlint-disable-next-line effect-jobs/no-raw-sql -- The trigger predicate is fixed by the test and cannot use bind parameters.
+      const predicate = sql.raw(when ?? "true")
+
+      // oxlint-disable-next-line effect-jobs/no-raw-sql -- Simulate a skipped write with a database trigger.
+      yield* db.run(sql`create trigger omit before ${event} on ${sql.identifier(table)}
+        when (${predicate}) begin select raise(ignore); end`)
+
+      yield* Effect.provide(test, RequiredWrites.provide(Sqlite.layer(db)))
+    }).pipe(Effect.provide(memory(true))),
+  "insert"
+)
+
 it.live("classifies a SQLite constraint without exposing the SQL or input", () =>
   Effect.gen(function* () {
     const db = yield* database
 
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Force SQLite to abort an event write inside the transaction.
     yield* db.run(sql`create trigger reject before insert on ej_events begin
       select raise(abort, 'PRIVATE_TRIGGER'); end`)
 
@@ -68,12 +91,15 @@ it.live("keeps the original uncertainty when a deferred constraint leaves no run
     const layer = Jobs.client(Send).pipe(Layer.provide(Sqlite.layer(db)))
     const evidence = yield* Ref.make<ReadonlyArray<boolean>>([])
 
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Defer the foreign key check until COMMIT to test its failure path.
     yield* db.run(sql`create table deferred_orders (
       id integer references orders(id) deferrable initially deferred
     )`)
 
+    const deferredOrders = sqliteTable("deferred_orders", { id: integer("id") })
+
     const failed = yield* Effect.gen(function* () {
-      yield* db.run(sql`insert into deferred_orders values (1)`)
+      yield* db.insert(deferredOrders).values({ id: 1 })
 
       return yield* Send.submit(1)
     }).pipe(
@@ -99,6 +125,7 @@ it.live("does not recover a SQL finalizer defect after a successful commit", () 
   Effect.gen(function* () {
     const db = yield* database
     const layer = Jobs.client(Send).pipe(Layer.provide(Sqlite.layer(db)))
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Exercise the native driver error with a recognizable private table name.
     const defect = yield* Effect.flip(db.$client`select * from PRIVATE_MISSING_TABLE`)
     const transaction = db.$client.withTransaction
     const called = yield* Ref.make(false)
@@ -126,13 +153,15 @@ it.live("keeps application wake and cleanup callbacks off library spans", () =>
     const recorded = MutableRef.make<ReadonlyArray<Tracer.NativeSpan>>([])
     const called = yield* Ref.make<ReadonlyArray<string>>([])
 
-    const tracer = Tracer.make({
-      span(options) {
-        const span = new Tracer.NativeSpan(options)
-        MutableRef.update(recorded, Array.append(span))
+    const span: Tracer.Tracer["span"] = (options) => {
+      const created = new Tracer.NativeSpan(options)
+      MutableRef.update(recorded, Array.append(created))
 
-        return span
-      }
+      return created
+    }
+
+    const tracer = Tracer.make({
+      span
     })
 
     const callback = Effect.fnUntraced(function* (name: string) {
@@ -193,6 +222,7 @@ it.live("retains interrupted SQLite rollback uncertainty without exposing driver
     const db = yield* database
     const layer = Jobs.client(Send).pipe(Layer.provide(Sqlite.layer(db)))
 
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Invalidate the driver savepoint to exercise rollback failure handling.
     yield* Transactions.interruptedRollback(db.run(sql`release savepoint effect_sql_1`)).pipe(
       Effect.provide(layer)
     )

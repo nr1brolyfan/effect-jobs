@@ -9,6 +9,7 @@ import * as Iterable from "effect/Iterable"
 import * as Match from "effect/Match"
 import * as Metric from "effect/Metric"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as References from "effect/References"
 import * as Scope from "effect/Scope"
 import * as Tracer from "effect/Tracer"
@@ -53,6 +54,14 @@ const duration = Metric.histogram("effect_jobs_operation_duration_millis", {
 const inFlight = Metric.counter("effect_jobs_execution_in_flight", { incremental: false })
 const outcomes = Metric.counter("effect_jobs_settlements_total", { incremental: true })
 const blocked = Metric.counter("effect_jobs_allocation_blocked_total", { incremental: true })
+const duplicates = Metric.counter("effect_jobs_local_skips_total", { incremental: true })
+export const localSkips = (phase: "route" | "claim") => Metric.withAttributes(duplicates, { phase })
+
+export const skipped = (phase: "route" | "claim", count: number) =>
+  Boolean.match(count > 0, {
+    onTrue: () => Metric.update(localSkips(phase), count).pipe(record),
+    onFalse: () => Effect.void
+  })
 
 const latency = Metric.histogram("effect_jobs_queue_latency_millis", {
   boundaries: [1, 10, 100, 1_000, 10_000, 60_000, 300_000],
@@ -205,9 +214,9 @@ export const invoke = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     // A result reader can also invoke a codec directly under an application span.
     return Iterable.findFirst(
       ancestors,
-      (span) => span._tag !== "Span" || !Context.get(span.annotations, Tracer.DisablePropagation)
+      (span) => !Predicate.isTagged(span, "Span") || !Context.get(span.annotations, Tracer.DisablePropagation)
     ).pipe(
-      Option.filter((span) => span._tag === "Span" && Context.get(span.annotations, Owned)),
+      Option.filter((span) => Predicate.isTagged(span, "Span") && Context.get(span.annotations, Owned)),
       Option.match({
         onNone: () => effect,
         onSome: (span) => Effect.withParentSpan(effect, Tracer.externalSpan(span))

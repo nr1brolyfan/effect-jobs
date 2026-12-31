@@ -15,10 +15,12 @@ import * as Response from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import * as Match from "effect/Match"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as Tracer from "effect/Tracer"
 import * as AlchemyJobs from "../../../src/Alchemy.ts"
+import * as Uuid from "../../../src/core/Uuid.ts"
 import { Job, Jobs, Retry } from "../../../src/index.ts"
 import * as Sqlite from "../../../src/Sqlite.ts"
 
@@ -36,23 +38,26 @@ const deliveries = sqliteTable("deliveries", {
 })
 
 const initialize = Effect.gen(function* () {
-  // oxlint-disable-next-line effecttsgo/crypto-random-uuid-in-effect -- Use workerd’s secure UUID source for each Durable Object incarnation.
-  const epoch = crypto.randomUUID()
+  const epoch = yield* Uuid.v4
   const state = yield* Cloudflare.DurableObjectState
   const db = yield* Db.makeWithDefaults({}).pipe(Effect.provide(Client.layer({ storage: state.raw.storage })))
 
   yield* db.transaction((tx) =>
     Effect.gen(function* () {
+      // oxlint-disable-next-line effect-jobs/no-raw-sql -- Bootstrap the migration ledger before the first schema check.
       yield* tx.run(sql`create table if not exists versions (version integer primary key)`)
 
       const versionsInstalled = yield* tx.select().from(versions)
 
       yield* Effect.gen(function* () {
+        // oxlint-disable-next-line effect-jobs/no-raw-sql -- Apply the registered migration statements byte for byte.
         yield* Effect.forEach(Sqlite.migration, (statement) => tx.run(sql.raw(statement)), { discard: true })
 
+        // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the invoices table with application-owned DDL.
         yield* tx.run(sql`create table invoices (id integer primary key, run text not null)`)
 
         yield* tx.run(
+          // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the deliveries table with application-owned DDL.
           sql`create table deliveries (id integer primary key, run text not null, attempt integer not null)`
         )
 
@@ -106,7 +111,7 @@ const initialize = Effect.gen(function* () {
           Effect.succeed(
             Option.exists(
               parent,
-              (span) => span._tag === "Span" && span.name === "Jobs.Alchemy.durableObject"
+              (span) => Predicate.isTagged(span, "Span") && span.name === "Jobs.Alchemy.durableObject"
             )
           )
         )
@@ -165,7 +170,7 @@ const initialize = Effect.gen(function* () {
           ...row,
           events: Array.map(events, (event) => event.action),
           result: Option.getOrNull(
-            yield* run.await.pipe(Effect.when(Effect.succeed(row._tag === "Succeeded")))
+            yield* run.await.pipe(Effect.when(Effect.succeed(Predicate.isTagged(row, "Succeeded"))))
           )
         }
       })
@@ -308,9 +313,11 @@ const initialize = Effect.gen(function* () {
       Match.orElse(() => snapshot)
     )
 
+  const request = (path: string) =>
+    command(path).pipe(Effect.provide(services), Effect.flatMap(encode), Effect.orDie)
+
   return {
-    request: (path: string) =>
-      command(path).pipe(Effect.provide(services), Effect.flatMap(encode), Effect.orDie)
+    request
   }
 }).pipe(Effect.provide(Cloudflare.DurableObjectCallbacks), Effect.orDie)
 
@@ -329,21 +336,23 @@ export default Cloudflare.Worker(
   Effect.gen(function* () {
     const objects = yield* InvoiceJobs
 
-    return {
-      fetch: Effect.gen(function* () {
-        const req = yield* HttpServerRequest.HttpServerRequest
-        const url = new URL(req.url, "http://localhost")
-        const tenant = objects.getByName(url.searchParams.get("tenant") ?? "first")
+    const fetch = Effect.gen(function* () {
+      const req = yield* HttpServerRequest.HttpServerRequest
+      const url = new URL(req.url, "http://localhost")
+      const tenant = objects.getByName(url.searchParams.get("tenant") ?? "first")
 
-        return Response.text(
-          yield* tenant.request(url.pathname).pipe(
-            Effect.catchCauseIf(
-              () => url.pathname === "/abort",
-              () => encode("reset").pipe(Effect.orDie)
-            )
+      return Response.text(
+        yield* tenant.request(url.pathname).pipe(
+          Effect.catchCauseIf(
+            () => url.pathname === "/abort",
+            () => encode("reset").pipe(Effect.orDie)
           )
         )
-      })
+      )
+    })
+
+    return {
+      fetch
     }
   })
 )

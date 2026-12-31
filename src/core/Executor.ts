@@ -57,17 +57,21 @@ const execute = Effect.fnUntraced(function* <R>(
     "job.queue": claim.execution.settings.queue
   })
 
+  const checkCancellation = Effect.flatMap(storage.check(claim), (state) =>
+    Boolean.match(state === "Running", {
+      onTrue: () => Effect.void,
+      onFalse: () => Effect.fail(new Job.Halted())
+    })
+  )
+
+  const progress: Job.Current["Service"]["progress"] = (value) => storage.progress(claim, value)
+
   const current = Job.Current.of({
     id: claim.id,
     attempt: claim.attempt,
     metadata: claim.metadata,
-    checkCancellation: Effect.flatMap(storage.check(claim), (state) =>
-      Boolean.match(state === "Running", {
-        onTrue: () => Effect.void,
-        onFalse: () => Effect.fail(new Job.Halted())
-      })
-    ),
-    progress: (value) => storage.progress(claim, value)
+    checkCancellation,
+    progress
   })
 
   const failed = (failure: "InvalidData" | "Timeout") => Effect.succeed(Model.failureWithoutResult(failure))

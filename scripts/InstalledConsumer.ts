@@ -5,25 +5,25 @@ import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
 
 // Keep optional peers in the checkout out of the consumer's module search path.
-export const installedConsumer = (suite: "public" | "public-api" | "postgresql" | "creation-time") => {
+export const installedConsumer = (
+  suite: "public" | "public-api" | "postgresql" | "creation-time" | "sqlite"
+) => {
   const root = resolve(import.meta.dirname, "../.toolchain/release")
   fs.mkdirSync(root, { recursive: true })
   const evidence = fs.mkdtempSync(join(root, `${suite}-`))
   const scratch = fs.mkdtempDisposableSync(join(tmpdir(), `effect-jobs-${suite}-`))
 
-  return {
-    directory: scratch.path,
-    evidence,
-    [Symbol.dispose]() {
-      using cleanup = scratch
+  const dispose = () => {
+    using cleanup = scratch
 
-      const files = Array.filter(fs.readdirSync(cleanup.path), (name) =>
-        /\.(log|json|mts|ts|mjs)$/.test(name)
-      )
+    const files = Array.filter(fs.readdirSync(cleanup.path), (name) =>
+      /\.(log|json|mts|ts|mjs|lock)$/.test(name)
+    )
 
-      Array.forEach(files, (name) => fs.copyFileSync(join(cleanup.path, name), join(evidence, name)))
-    }
+    Array.forEach(files, (name) => fs.copyFileSync(join(cleanup.path, name), join(evidence, name)))
   }
+
+  return { directory: scratch.path, evidence, [Symbol.dispose]: dispose }
 }
 
 export const scopedConsumer = (suite: Parameters<typeof installedConsumer>[0]) =>

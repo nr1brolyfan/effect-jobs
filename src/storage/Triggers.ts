@@ -22,6 +22,13 @@ const wake = (storage: Records.Storage, record: Schedule.Record) =>
     onSome: (at) => storage.client.wake(at)
   })
 
+// Clearing a replacement cursor unblocks existing runs and their children,
+// even when the schedule itself is paused or has no next occurrence.
+const wakeReleased = (storage: Records.Storage, previous: Schedule.Record | undefined) =>
+  Effect.flatMap(Queries.now, storage.client.wake).pipe(
+    Effect.when(Effect.succeed((previous?.cancelAfter ?? 0) > 0))
+  )
+
 export const control = Effect.fnUntraced(function* (
   storage: Records.Storage,
   id: string,
@@ -34,7 +41,9 @@ export const control = Effect.fnUntraced(function* (
     .pipe(Effect.filterOrFail(Predicate.isNotUndefined, () => new NotFound()))
 
   return yield* Match.value(action).pipe(
-    Match.when("remove", () => Effect.as(q.deleteTrigger(id), null)),
+    Match.when("remove", () =>
+      q.deleteTrigger(id).pipe(Effect.andThen(wakeReleased(storage, current)), Effect.as(null))
+    ),
     Match.when("nextRun", () => Effect.succeed(nextRun(current))),
     Match.orElse((change) =>
       Effect.gen(function* () {
@@ -70,7 +79,10 @@ export const make = (
   const { client, queries: q } = storage
 
   const save = Effect.fnUntraced(function* (record: Schedule.Record, insert: boolean = false) {
-    const written = yield* q.saveTrigger(record, insert)
+    // Only an insert can lose a race to another installation. Updates hold the cursor lock.
+    const written = yield* q
+      .saveTrigger(record, insert)
+      .pipe(Effect.filterOrFail((saved) => insert || saved, Queries.writeError))
 
     yield* Effect.suspend(() => wake(storage, record)).pipe(Effect.when(Effect.succeed(written)))
 
@@ -96,6 +108,8 @@ export const make = (
       )
 
       const saved = yield* save({ ...initial, paused: current?.paused ?? false }, !current)
+
+      yield* wakeReleased(storage, current).pipe(Effect.when(Effect.succeed(saved)))
 
       yield* Effect.suspend(() => q.trigger(definition.id)).pipe(
         Effect.filterOrFail(
@@ -255,10 +269,20 @@ export const make = (
     return result.count
   })
 
+  const installTriggers: Store.Service["installTriggers"] = (definitions) =>
+    client.standalone(install(definitions))
+
+  const upsertTrigger: Store.Service["upsertTrigger"] = (definition, replace) =>
+    client.standalone(configure(definition, replace))
+
+  const trigger: Store.Service["trigger"] = (id, action) => client.standalone(control(storage, id, action))
+
+  const tick: Store.Service["tick"] = (jobs, limit) => client.standalone(process(jobs, limit))
+
   return {
-    installTriggers: (definitions) => client.standalone(install(definitions)),
-    upsertTrigger: (definition, replace) => client.standalone(configure(definition, replace)),
-    trigger: (id, action) => client.standalone(control(storage, id, action)),
-    tick: (jobs, limit) => client.standalone(process(jobs, limit))
+    installTriggers,
+    upsertTrigger,
+    trigger,
+    tick
   }
 }

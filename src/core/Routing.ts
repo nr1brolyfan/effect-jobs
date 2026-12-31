@@ -210,6 +210,8 @@ export const make = <R>(
     })
   })
 
+  const slice = () => MutableRef.get(rotation).slice
+
   return {
     active,
     start,
@@ -218,6 +220,6 @@ export const make = <R>(
     wait,
     rotate,
     resume,
-    slice: () => MutableRef.get(rotation).slice
+    slice
   }
 }

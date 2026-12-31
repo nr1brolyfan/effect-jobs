@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0-alpha.7 (unreleased)
+## 0.2.0
 
 - **Breaking:** Replace the producer, queue and worker API with versioned
   `Job.make` contracts, typed run handles and explicit `Jobs` layers. Remove
@@ -9,6 +9,10 @@
 - **Breaking:** Use separate storage for the new execution protocol. Follow
   [cutover and recovery](./specs/execution.md#cutover-and-recovery) before
   switching producers. Existing rows require their original worker.
+- **Breaking:** Use the invoking Effect's clock for durable timestamps and
+  scheduling. Synchronize hosts. Lease expiry permits recovery; committing
+  recovery revokes the old claim. Stop all participants using database time
+  before switching an existing installation on the same schema.
 - Require Effect `4.2.2`. Use Drizzle `0.0.0-preview-2d5cc5b` for PostgreSQL,
   Bun SQLite and Durable Object SQLite. Applications own migrations and join
   domain writes to submissions with `Jobs.transaction`.

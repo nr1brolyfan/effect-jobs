@@ -10,8 +10,10 @@ import * as Layer from "effect/Layer"
 import * as MutableRef from "effect/MutableRef"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
+import * as Str from "effect/String"
+import * as Model from "../../src/core/Model.ts"
 import { events, runs } from "../../src/drizzle/PostgresTables.ts"
-import { Job, Jobs } from "../../src/index.ts"
+import { Job, Jobs, Policy } from "../../src/index.ts"
 import * as Postgres from "../../src/Postgres.ts"
 import type * as Database from "../runtime/Database.ts"
 import * as Fixture from "./Fixture.ts"
@@ -34,9 +36,11 @@ it.live("classifies a serialization failure without exposing the driver error", 
     const namespace = "serialization"
     const layer = Jobs.client(Send).pipe(Layer.provide(Postgres.layer(db, { namespace })))
 
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Inject the PostgreSQL serialization SQLSTATE from inside a write.
     yield* db.execute(sql`create function reject_serialization() returns trigger language plpgsql as $$
       begin raise exception using errcode = '40001', message = 'PRIVATE_DETAIL'; end $$`)
 
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Run the serialization fault on actual submission writes.
     yield* db.execute(sql`create trigger reject_serialization before insert on ej_runs
       for each row when (new.space = 'serialization') execute function reject_serialization()`)
 
@@ -72,10 +76,13 @@ it.live("preserves queued rows across the application migration and installs the
     expect(yield* digest(21)).toBe("fc811f8ecdd4694b3f69429d3eb67566b3f5c98673e47b40bd250cb58e3206ad")
     expect(yield* digest(22)).toBe("8381e4d9e361dba9d11130af0bf879714b06dc09fa0ee6c7c50da32e21fa4131")
     expect(yield* digest(23)).toBe("98069f9efbb7478e7ed5586c46719b2d19a2fec3e3311a7a4efa246c87442675")
+    expect(yield* digest(26)).toBe("bcd5a57e52ea17e8a678fc20f8161ecb1a2ef750ef8763df2ea371bebc45a28e")
 
     // One connection with a private search path; the public installation cannot mask missing tables.
     const db = yield* Pg.makeWithDefaults()
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Isolate the old schema for the migration replay test.
     yield* db.execute(sql`create schema upgrade`)
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Resolve unqualified migration statements in the isolated upgrade schema.
     yield* db.execute(sql`set search_path to upgrade`)
     const store = Postgres.layer(db)
     const layer = Layer.merge(Jobs.client(Send), worker).pipe(Layer.provide(store))
@@ -112,7 +119,10 @@ it.live("preserves queued rows across the application migration and installs the
         "ej_operations_page",
         "ej_operations_target",
         "ej_observation",
-        "ej_requirements_pkey"
+        "ej_requirements_pkey",
+        "ej_route_page",
+        "ej_route_time",
+        "ej_available"
       ])
     )
 
@@ -136,6 +146,91 @@ it.live("preserves queued rows across the application migration and installs the
       expect(yield* first.await).toBe(1)
     }).pipe(Effect.provide(layer))
   }).pipe(Effect.provide(Pg.DrizzlePostgresClient.layer({ url: current().url, maxConnections: 1 })))
+)
+
+it.live("keeps polling predicates visible to generic plans and rechecks pauses after selection", () =>
+  Effect.gen(function* () {
+    // Assert query shape rather than machine-dependent execution times. An
+    // inner null check still lets PostgreSQL materialize every predecessor.
+    const reads = MutableRef.make<ReadonlyArray<string>>([])
+
+    const logQuery: Pg.EffectLogger["Service"]["logQuery"] = (query) =>
+      Effect.sync(() => MutableRef.update(reads, Array.append(query))).pipe(
+        Effect.when(Effect.succeed(Str.startsWith(query, "select"))),
+        Effect.asVoid
+      )
+
+    const db = yield* Pg.make().pipe(
+      Effect.provideService(Pg.EffectLogger, {
+        logQuery
+      })
+    )
+
+    const store = yield* Postgres.make(db, { namespace: "non-fifo" })
+
+    const layer = Layer.merge(Jobs.client(Send), Jobs.Admin.layer).pipe(
+      Layer.provide(Layer.succeed(Jobs.Store, store))
+    )
+
+    yield* Effect.gen(function* () {
+      const admin = yield* Jobs.Admin
+      const run = yield* Jobs.transaction(Send.submit(1))
+
+      yield* Jobs.transaction(
+        Effect.gen(function* () {
+          expect(yield* Effect.flip(store.pendingRoutes([Send], 1))).toMatchObject({ reason: "active" })
+          expect(yield* Effect.flip(store.candidates([Send], 1))).toMatchObject({ reason: "active" })
+          expect(yield* Effect.flip(store.recover([Send], 1))).toMatchObject({ reason: "active" })
+        })
+      )
+
+      const [pending] = yield* store.pendingRoutes([Send], 1)
+      assert.isDefined(pending)
+      const page = Array.filter(MutableRef.get(reads), Str.includes("nulls first"))
+      expect(page).toHaveLength(1)
+      expect(page[0]).toMatch(/"routed" = false.*order by "ej_runs"\."sequence" asc nulls first/i)
+      const policy = yield* Policy.resolve("Send@1", {})
+      MutableRef.set(reads, [])
+      yield* store.route(pending, yield* policy.forInput(1))
+      const locks = Array.filter(MutableRef.get(reads), Str.includes('from "ej_runs"'))
+      expect(locks).toHaveLength(1)
+      expect(locks[0]).toContain("for update")
+      MutableRef.set(reads, [])
+      const [ticket] = yield* store.candidates([Send], 1)
+      assert.isDefined(ticket)
+      yield* store.nextWakeUp([Send])
+      const routing = Array.filter(MutableRef.get(reads), Str.startsWith('select "created_at"'))
+      expect(routing).toHaveLength(1)
+      expect(routing[0]).toContain('"routed" = false')
+      const scans = Array.filter(MutableRef.get(reads), Str.includes("cancelAfter"))
+      expect(scans).toHaveLength(2)
+
+      Array.forEach(scans, (query) => {
+        expect(query).toMatch(/"ej_runs"\."fifo_key" is null\)* or \(*not exists/i)
+        expect(query).toMatch(/"ej_runs"\."parent_id" is null\)* or \(*not exists/i)
+        expect(query).toMatch(/"ej_runs"\."trigger_id" is null\)* or \(*not \(*exists/i)
+        expect(query).toContain('"routed" = true')
+        expect(query).toContain(`"state" in ('Queued', 'Scheduled', 'Retrying')`)
+      })
+
+      yield* admin.pause("default", { key: "pause", actor: "operator", reason: "maintenance" })
+      MutableRef.set(reads, [])
+      expect(yield* store.claim({ ticket, worker: "paused", lease: 1000 })).toBeUndefined()
+      const claims = Array.filter(MutableRef.get(reads), Str.includes('from "ej_runs"'))
+      expect(claims).toHaveLength(1)
+      expect(claims[0]).toContain("for update skip locked")
+      expect(Array.some(MutableRef.get(reads), Str.includes("cancelAfter"))).toBe(false)
+      expect(yield* run.status).toMatchObject({ _tag: "Queued", attempt: 0 })
+      yield* admin.resume("default", { key: "resume", actor: "operator", reason: "restored" })
+      const owner = yield* store.claim({ ticket, worker: "active", lease: 1000 })
+      assert.isDefined(owner)
+      MutableRef.set(reads, [])
+      yield* store.settle(owner, Model.Settlement.Success({ result: "1" }))
+      const settlement = Array.filter(MutableRef.get(reads), Str.includes('from "ej_runs"'))
+      expect(settlement).toHaveLength(1)
+      expect(settlement[0]).toContain("for update")
+    }).pipe(Effect.provide(layer))
+  }).pipe(Effect.provide(Fixture.connect(current())))
 )
 
 it.live(
@@ -198,12 +293,14 @@ it.live("rolls back the run when the event insert fails and rejects corrupt pers
     )
 
     const submit = Effect.provide(Send.submit(1, { key: "one" }), layer)
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Reject event writes to verify rollback of the entire submission.
     yield* db.execute(sql`alter table ej_events add constraint reject_failure check (space <> 'failure')`)
     const failure = yield* Effect.flip(submit)
     expect(failure).toMatchObject({ _tag: "StorageError", operation: "write", reason: "Constraint" })
     expect(Jobs.isTransientError(failure)).toBe(false)
     expect(yield* db.select().from(runs).where(eq(runs.space, namespace))).toEqual([])
     expect(yield* db.select().from(events).where(eq(events.space, namespace))).toEqual([])
+    // oxlint-disable-next-line effect-jobs/no-raw-sql -- Remove the injected constraint so the next submission can commit.
     yield* db.execute(sql`alter table ej_events drop constraint reject_failure`)
     const run = yield* submit
     yield* db.update(runs).set({ details: "{}" }).where(eq(runs.space, namespace))

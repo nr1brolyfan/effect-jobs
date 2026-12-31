@@ -1,4 +1,4 @@
-# Execution contract — alpha.7
+# Execution contract — 0.2.0
 
 The public API follows the [contract-first design](job-api-design-proposal.md).
 This contract settles the implementation choices below. Experiments, candidate
@@ -177,6 +177,9 @@ scope and closes it before returning. Acquire the Hyperdrive connection
 string and the Drizzle `/cf` pool in that scope. Disable Hyperdrive query
 caching. A Worker request uses its own producer scope. Neither an SQL
 session nor an in-memory queue is shared across these invocations.
+The coordinator retains bounded scan positions across alarms and repair
+passes in the same instance. Eviction resets those positions; durable
+claims, deliveries and schedules remain in storage.
 
 Call the coordinator's `arm` before accepting the first write, including
 when bootstrapping a worker whose only source of work is recurring triggers.
@@ -409,8 +412,11 @@ for byte. This switch needs no DDL. Keep the two versions separate on rollback
 as well.
 
 **Upgrading from alpha.6:** Use separate tables.
-The alpha.6 worker and its dependency lock are preserved at
-`ebe1ae9956c9b8f4256440cd9fea120ab1f99871`. Keep that deployment and its
+For the npm package `0.1.0-alpha.6`, the matching worker source and lock are at
+`e3b574f5dc34b5bb1d788e5499e54d60b7ce8038`. The later pre-rewrite snapshot
+`ebe1ae9956c9b8f4256440cd9fea120ab1f99871` uses the same version string but
+also includes optional attempt history, repeat schedules and flows. Identify
+the exact deployed artifact before recovery. Keep that deployment and its
 contract versions available through the recovery window. Stop the old
 producers and repeat schedules, drain pending work, recover expired claims
 with their original policy, and reconcile uncertain deliveries and outstanding

@@ -33,7 +33,7 @@ export type Result = import("../store.js").Row | "./job.ts"
 export * from "external.ts"`)
 })
 
-test("only the alpha.7 package surface is public", () => {
+test("only the declared release surface is public", () => {
   checkManifest()
 
   const removed = [

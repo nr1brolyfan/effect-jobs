@@ -23,7 +23,7 @@ Node 24.15.0, npm 11.12.1 and Bun 1.4.2. From the repository root, pass the
 local package archive to the launcher:
 
 ```sh
-ALCHEMY_TEST_DEV=true sh examples/cloudflare-do-sqlite/Run.sh /path/to/effect-jobs-0.1.0-alpha.7.tgz
+ALCHEMY_TEST_DEV=true sh examples/cloudflare-do-sqlite/Run.sh /path/to/effect-jobs-0.2.0.tgz
 ```
 
 The launcher verifies the archive against the temporary npm lock, checks

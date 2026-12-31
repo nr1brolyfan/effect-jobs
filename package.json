@@ -1,6 +1,6 @@
 {
   "name": "effect-jobs",
-  "version": "0.1.0-alpha.7",
+  "version": "0.2.0",
   "private": false,
   "description": "Effect-native durable, transaction-bound background jobs.",
   "license": "MIT",
@@ -71,10 +71,12 @@
     "soak:postgresql": "node tests/benchmarks/postgresql/Run.ts",
     "test:soak": "vp test run --project workspace tests/benchmarks/postgresql/Support.test.ts",
     "test:postgresql:crash": "node node_modules/vitest/vitest.mjs run --config tests/postgresql/vitest.config.ts tests/integration/worker-crash",
+    "test:postgresql:stress": "node node_modules/vitest/vitest.mjs run --config tests/integration/worker-stress/vitest.config.ts",
     "test:postgresql:node": "node node_modules/vitest/vitest.mjs run --config tests/runtime/vitest.config.ts && node node_modules/vitest/vitest.mjs run --config tests/postgresql/vitest.config.ts tests/postgresql",
     "test:postgresql:bun": "bun --no-env-file --bun node_modules/vitest/vitest.mjs run --config tests/runtime/vitest.config.ts && bun --no-env-file --bun node_modules/vitest/vitest.mjs run --config tests/postgresql/vitest.config.ts",
     "test:sqlite:bun": "bun --no-env-file --bun node_modules/vitest/vitest.mjs run --config tests/runtime/vitest.config.ts --exclude '**/Postgres.runtime.ts'",
     "qualify:postgresql:installed": "node scripts/qualify-postgresql.ts",
+    "qualify:sqlite:installed": "node scripts/qualify-sqlite.ts",
     "qualify:cloudflare:sqlite": "bash scripts/qualify-do-sqlite-local.sh",
     "qualify:docs:readme": "node tests/docs/readme/Run.ts",
     "check:docs:api": "node tests/docs/api/Qualify.ts",
@@ -174,7 +176,7 @@
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org",
-    "tag": "alpha"
+    "tag": "latest"
   },
   "workspaces": [
     "apps/*",

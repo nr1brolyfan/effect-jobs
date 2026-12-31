@@ -74,11 +74,13 @@ const qualify = Effect.gen(function* () {
     const { sandbox } = yield* read()
     assert.ok(sandbox)
 
+    const send = (action: string, input: unknown) => post(`/api/jobs/${action}`, input, cookie, csrf)
+
     return {
       cookie,
       sandbox,
       read,
-      send: (action: string, input: unknown) => post(`/api/jobs/${action}`, input, cookie, csrf)
+      send
     }
   })
 

@@ -7,7 +7,7 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Str from "effect/String"
 import type { UnpluginInstance } from "unplugin"
-import { defineConfig } from "vite"
+import { defineConfig, type Plugin } from "vite"
 
 const encodeModules = Schema.encodeResult(Schema.fromJsonString(Schema.Array(Schema.String), { space: 2 }))
 
@@ -17,6 +17,43 @@ const stylex: UnpluginInstance<Partial<UserOptions>, false> = unplugin
 export default defineConfig((environment) => {
   const fixture = environment.mode === "fixtures"
   const name = Bool.match(fixture, { onTrue: () => "Fixture", onFalse: () => "Client" })
+
+  const generateBundle: Plugin["generateBundle"] = function () {
+    const repository = resolve(import.meta.dirname, "../..")
+
+    const modules = Arr.sort(
+      Arr.map(
+        Arr.filter(
+          this.getModuleIds(),
+          (path) =>
+            Str.startsWith(path, repository + "/apps/") || Str.startsWith(path, repository + "/packages/")
+        ),
+        (path) => relative(repository, path)
+      ),
+      Str.Order
+    )
+
+    Option.match(
+      Arr.findFirst(
+        modules,
+        (path) =>
+          Str.startsWith(path, "apps/playground-worker/") || (!fixture && Str.includes(path, "/tests/"))
+      ),
+      {
+        onSome: (path) => this.error(`Forbidden browser dependency: ${path}`),
+        onNone: () => undefined
+      }
+    )
+
+    this.emitFile({
+      type: "asset",
+      fileName: `${name}.modules.json`,
+      source: Result.match(encodeModules(modules), {
+        onSuccess: (json) => json + "\n",
+        onFailure: (error) => this.error(error.message)
+      })
+    })
+  }
 
   return {
     plugins: [
@@ -28,43 +65,7 @@ export default defineConfig((environment) => {
       }),
       {
         name: "playground-browser-boundary",
-        generateBundle() {
-          const repository = resolve(import.meta.dirname, "../..")
-
-          const modules = Arr.sort(
-            Arr.map(
-              Arr.filter(
-                this.getModuleIds(),
-                (path) =>
-                  Str.startsWith(path, repository + "/apps/") ||
-                  Str.startsWith(path, repository + "/packages/")
-              ),
-              (path) => relative(repository, path)
-            ),
-            Str.Order
-          )
-
-          Option.match(
-            Arr.findFirst(
-              modules,
-              (path) =>
-                Str.startsWith(path, "apps/playground-worker/") || (!fixture && Str.includes(path, "/tests/"))
-            ),
-            {
-              onSome: (path) => this.error(`Forbidden browser dependency: ${path}`),
-              onNone: () => undefined
-            }
-          )
-
-          this.emitFile({
-            type: "asset",
-            fileName: `${name}.modules.json`,
-            source: Result.match(encodeModules(modules), {
-              onSuccess: (json) => json + "\n",
-              onFailure: (error) => this.error(error.message)
-            })
-          })
-        }
+        generateBundle
       }
     ],
     define: {

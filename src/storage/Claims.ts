@@ -34,13 +34,13 @@ const withParent = (policy: Policy.Execution, parent: Model.Row | undefined) =>
   })
 
 /** Snapshot execution settings before allocation. Include future rows to enforce FIFO across delays. */
-const route = Effect.fnUntraced(function* (
+const routeRun = Effect.fnUntraced(function* (
   storage: Records.Storage,
   ticket: Store.Ticket,
   policy: Policy.Execution | null
 ) {
   const q = storage.queries
-  const locked = yield* Family.lock(q, ticket.row.id, "update")
+  const locked = yield* Family.lockTicket(q, ticket.row, "update")
 
   // A pause or reschedule during decoding changes the revision, but never the
   // input. Freeze a successful route on the locked row, preserving that change.
@@ -55,14 +55,16 @@ const route = Effect.fnUntraced(function* (
         const now = yield* Queries.now
 
         yield* Option.match(Option.fromNullishOr(policy), {
-          onNone: () =>
-            Records.save(
-              storage,
-              row,
-              Records.terminal(row, "Failed", now, "InvalidData"),
-              now,
-              "Settled"
-            ).pipe(Effect.flatMap((failed) => Family.account(storage, parent, failed, now))),
+          onNone: () => {
+            const terminal = Boolean.match(row.deadline !== null && row.deadline <= now, {
+              onTrue: () => Records.terminal(row, "Expired", now),
+              onFalse: () => Records.terminal(row, "Failed", now, "InvalidData")
+            })
+
+            return Records.save(storage, row, terminal, now, "Settled").pipe(
+              Effect.flatMap((saved) => Family.account(storage, parent, saved, now))
+            )
+          },
           onSome: Effect.fnUntraced(function* (settings) {
             const fifoKey = Boolean.match(settings.fifo, {
               onFalse: () => null,
@@ -117,6 +119,7 @@ const allocate = Effect.fnUntraced(function* (
 
   return {
     id: row.id,
+    parentId: row.parentId,
     name: row.name,
     version: row.version,
     worker,
@@ -141,9 +144,18 @@ const claimReady = Effect.fnUntraced(function* (
   const q = storage.queries
   const { row } = entry
   const meters = yield* Limits.lock(q, row)
-  // An earlier insertion may become visible or finish routing while a meter
-  // is locked. Read both routed and unrouted predecessors in one snapshot.
-  const eligible = yield* q.canClaim(row.id, request.ticket.jobs)
+
+  // Use the locked row, not the original ticket. For independent runs only
+  // the queue can block admission after the meter locks have been acquired.
+  const eligible = yield* Boolean.match(
+    row.fifoKey === null && row.parentId === null && row.triggerId === null,
+    {
+      onTrue: () => Effect.map(q.isPaused(row.queue), Boolean.not),
+      // Earlier insertions can become visible or finish routing while we wait.
+      // Read both routed and unrouted predecessors in one snapshot.
+      onFalse: () => q.canClaim(row.id, request.ticket.jobs)
+    }
+  )
 
   return yield* Boolean.match(eligible, {
     onFalse: () => Effect.undefined,
@@ -172,7 +184,7 @@ const claimReady = Effect.fnUntraced(function* (
   })
 })
 
-const claim = Effect.fnUntraced(function* (
+const claimRun = Effect.fnUntraced(function* (
   storage: Records.Storage,
   request: Store.ClaimRequest
 ): Effect.fn.Return<Model.Claim | undefined, Store.OperationError> {
@@ -194,7 +206,7 @@ const claim = Effect.fnUntraced(function* (
     }
   )
 
-  const locked = yield* Family.lock(q, ticket.row.id, "skip").pipe(
+  const locked = yield* Family.lockTicket(q, ticket.row, "skip").pipe(
     Effect.when(Effect.succeed(!trigger?.cancelAfter))
   )
 
@@ -226,28 +238,39 @@ export const make = (
     )
   }
 
-  return {
-    pendingRoutes: (jobs, limit, after = 0) =>
-      client.standalone(tickets(jobs, { unrouted: true, limit, after })),
-    route: (ticket, execution) => client.standalone(route(storage, ticket, execution)),
-    candidates: (jobs, limit, cursor) =>
-      client.standalone(
-        Effect.flatMap(Queries.now, (due) => tickets(jobs, { limit, due, ...(cursor && { cursor }) }))
-      ),
-    claim: (request) => client.standalone(claim(storage, request)),
-    nextWakeUp: (jobs, schedule) =>
-      client.standalone(
-        Effect.gen(function* () {
-          const nextWakeUp = yield* q.wakeUp(jobs)
-          const observedAt = yield* Queries.now
+  const pendingRoutes: Store.Service["pendingRoutes"] = (jobs, limit, after = 0) =>
+    client.scan(tickets(jobs, { unrouted: true, limit, after }))
 
-          yield* Option.match(Option.fromNullishOr(schedule), {
-            onNone: () => Effect.void,
-            onSome: (notify) => notify(nextWakeUp)
-          })
+  const route: Store.Service["route"] = (ticket, execution) =>
+    client.standalone(routeRun(storage, ticket, execution))
 
-          return { nextWakeUp, observedAt }
+  const candidates: Store.Service["candidates"] = (jobs, limit, cursor) =>
+    client.scan(
+      Effect.flatMap(Queries.now, (due) => tickets(jobs, { limit, due, ...(cursor && { cursor }) }))
+    )
+
+  const claim: Store.Service["claim"] = (request) => client.standalone(claimRun(storage, request))
+
+  const nextWakeUp: Store.Service["nextWakeUp"] = (jobs, schedule) =>
+    client.standalone(
+      Effect.gen(function* () {
+        const nextWakeUp = yield* q.wakeUp(jobs)
+        const observedAt = yield* Queries.now
+
+        yield* Option.match(Option.fromNullishOr(schedule), {
+          onNone: () => Effect.void,
+          onSome: (notify) => notify(nextWakeUp)
         })
-      )
+
+        return { nextWakeUp, observedAt }
+      })
+    )
+
+  return {
+    pendingRoutes,
+    route,
+    candidates,
+    claim,
+    nextWakeUp
   }
 }

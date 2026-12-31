@@ -19,6 +19,8 @@ export interface Driver {
   readonly defaultMode: Mode
   readonly current: Effect.Effect<object | undefined, TransactionRequired>
   readonly begin: Transaction
+  /** One nonlocking, read-only statement on drivers supporting implicit transactions. */
+  readonly scan?: Transaction
   /** Must be durable in the same commit, or backed by an independent scheduler. */
   readonly wake?: (at: number) => Effect.Effect<void, StorageError>
 }
@@ -27,6 +29,7 @@ export interface Service {
   readonly defaultMode: Mode
   readonly transaction: Store["transaction"]
   readonly standalone: Transaction
+  readonly scan: Transaction
   readonly joined: Transaction
   readonly wake: (at: number) => Effect.Effect<void, StorageError>
 }
@@ -68,27 +71,35 @@ const guard = <A, E, R>(
     // The application uses Drizzle directly. Its statements share the driver's
     // savepoint stack but do not acquire our semaphore. Track live forks without
     // retaining any fibers or replacing the application's own supervisor.
+    const onStart: Supervisor.Supervisor["onStart"] = (child) => {
+      MutableRef.increment(owner.children)
+
+      // A runtime captured before the savepoint may start a sibling during
+      // it, even if the sibling has already finished by rollback time.
+      const source = Context.getOption(child.context, Owner)
+
+      Boolean.match(
+        Option.exists(source, (frame) => frame === owner),
+        {
+          onTrue: () => MutableRef.increment(owner.forks),
+          onFalse: () => undefined
+        }
+      )
+    }
+
+    const onEnd: Supervisor.Supervisor["onEnd"] = () => {
+      MutableRef.decrement(owner.children)
+    }
+
+    const onBlock: Supervisor.Supervisor["onBlock"] = () => {}
+
+    const onUnblock: Supervisor.Supervisor["onUnblock"] = () => {}
+
     const tracker: Supervisor.Supervisor = {
-      onStart: (child) => {
-        MutableRef.increment(owner.children)
-
-        // A runtime captured before the savepoint may start a sibling during
-        // it, even if the sibling has already finished by rollback time.
-        const source = Context.getOption(child.context, Owner)
-
-        Boolean.match(
-          Option.exists(source, (frame) => frame === owner),
-          {
-            onTrue: () => MutableRef.increment(owner.forks),
-            onFalse: () => undefined
-          }
-        )
-      },
-      onEnd: () => {
-        MutableRef.decrement(owner.children)
-      },
-      onBlock: () => {},
-      onUnblock: () => {}
+      onStart,
+      onEnd,
+      onBlock,
+      onUnblock
     }
 
     return Effect.provideService(body, Owner, owner).pipe(
@@ -136,12 +147,13 @@ const withFrame = <A, E, R>(frame: Boundary, run: () => Effect.Effect<A, E, R>) 
   )
 
 export const make = (driver: Driver): Service => {
-  const standalone: Transaction = Effect.fnUntraced(function* <A, E, R>(body: Effect.Effect<A, E, R>) {
-    yield* driver.current.pipe(Effect.filterOrFail(Predicate.isUndefined, active))
-    yield* Effect.serviceOption(Owner).pipe(Effect.filterOrFail(Option.isNone, active))
+  const independent = (run: Transaction): Transaction =>
+    Effect.fnUntraced(function* <A, E, R>(body: Effect.Effect<A, E, R>) {
+      yield* driver.current.pipe(Effect.filterOrFail(Predicate.isUndefined, active))
+      yield* Effect.serviceOption(Owner).pipe(Effect.filterOrFail(Option.isNone, active))
 
-    return yield* driver.begin(body)
-  })
+      return yield* run(body)
+    })
 
   const transaction: Store["transaction"] = Effect.fnUntraced(function* <A, E, R>(
     body: Effect.Effect<A, E, R>,
@@ -238,7 +250,8 @@ export const make = (driver: Driver): Service => {
 
   return {
     transaction,
-    standalone,
+    standalone: independent(driver.begin),
+    scan: independent(driver.scan ?? driver.begin),
     joined,
     defaultMode: driver.defaultMode,
     wake: driver.wake ?? (() => Effect.void)

@@ -15,6 +15,6 @@ Storage.suite((_namespace, test, cleanup) =>
       })
     )
 
-    return Effect.provide(test, Storage.provide(Layer.succeed(Jobs.Store, store)))
+    return Effect.provide(test, Storage.provide(Layer.effect(Jobs.Store, store)))
   })
 )

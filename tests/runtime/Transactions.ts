@@ -50,25 +50,27 @@ export const verify = <E, A, E2>(
       Effect.fnUntraced(function* (defect) {
         const observed = yield* Deferred.make<void>()
 
+        const span: Tracer.Tracer["span"] = (options) => {
+          Boolean.match(options.name === "Jobs.submit", {
+            onFalse: () => undefined,
+            onTrue: () => {
+              Deferred.doneUnsafe(observed, Effect.void)
+
+              Boolean.match(defect, {
+                onFalse: () => undefined,
+                onTrue: () => {
+                  // oxlint-disable-next-line effect-jobs/no-throw -- Simulate a synchronous tracer throwing during span construction.
+                  throw new Error("span construction failed")
+                }
+              })
+            }
+          })
+
+          return new Tracer.NativeSpan(options)
+        }
+
         const tracer = Tracer.make({
-          span(options) {
-            Boolean.match(options.name === "Jobs.submit", {
-              onFalse: () => undefined,
-              onTrue: () => {
-                Deferred.doneUnsafe(observed, Effect.void)
-
-                Boolean.match(defect, {
-                  onFalse: () => undefined,
-                  onTrue: () => {
-                    // oxlint-disable-next-line effect-jobs/no-throw -- Simulate a synchronous tracer throwing during span construction.
-                    throw new Error("span construction failed")
-                  }
-                })
-              }
-            })
-
-            return new Tracer.NativeSpan(options)
-          }
+          span
         })
 
         const interrupted = Jobs.transaction(

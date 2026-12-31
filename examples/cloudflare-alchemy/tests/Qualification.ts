@@ -62,17 +62,21 @@ const setup = Effect.gen(function* () {
 
   yield* db.transaction((tx) =>
     Effect.gen(function* () {
+      // oxlint-disable-next-line effect-jobs/no-raw-sql -- Apply the registered migration statements byte for byte.
       yield* Effect.forEach(Postgres.migration, (statement) => tx.execute(sql.raw(statement)), {
         discard: true
       })
 
+      // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the tenants table with application-owned DDL.
       yield* tx.execute(sql`create table tenants(id text primary key, enabled boolean not null)`)
 
       yield* tx.execute(
+        // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the invoices table with application-owned DDL.
         sql`create table invoices(id text primary key, tenant text not null references tenants, issued boolean not null)`
       )
 
       // Fail on the application write *after* submission to check joined rollback.
+      // oxlint-disable-next-line effect-jobs/no-raw-sql -- Install the receipts table with application-owned DDL.
       yield* tx.execute(sql`create table receipts(
       key text primary key, invoice_id text not null references invoices,
       run_id text check (invoice_id <> 'rejected' or run_id is null))`)
@@ -106,17 +110,23 @@ test(
     const counts = Effect.all([Ref.get(issued), Ref.get(nudged)])
 
     const handler = handleIssue(
-      () => ({
-        prearm: () =>
+      () => {
+        const prearm = () =>
           Ref.get(armed).pipe(
             Effect.filterOrFail(
               (value) => value,
               () => "unavailable"
             ),
             Effect.asVoid
-          ),
-        wake: () => Effect.andThen(Ref.update(nudged, Number.increment), Effect.fail("lost"))
-      }),
+          )
+
+        const wake = () => Effect.andThen(Ref.update(nudged, Number.increment), Effect.fail("lost"))
+
+        return {
+          prearm,
+          wake
+        }
+      },
       (_, __, record) =>
         Effect.gen(function* () {
           yield* Ref.update(issued, Number.increment)
@@ -188,6 +198,7 @@ test(
 
     const probe = Effect.gen(function* () {
       const db = yield* Pg.makeWithDefaults()
+      // oxlint-disable-next-line effect-jobs/no-raw-sql -- Probe the connection before any tables exist.
       yield* db.execute(sql`select 1`)
     })
 

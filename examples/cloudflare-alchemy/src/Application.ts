@@ -31,9 +31,13 @@ class BillingCoordinator extends Cloudflare.DurableObject<BillingCoordinator>()(
         cooldown: "100 millis"
       })
 
+      const prearm = () => coordinator.arm
+
+      const wake = () => coordinator.wake
+
       return {
-        prearm: () => coordinator.arm,
-        wake: () => coordinator.wake
+        prearm,
+        wake
       }
     }).pipe(Effect.provide(Cloudflare.DurableObjectCallbacks), Effect.orDie)
   }).pipe(Effect.orDie)

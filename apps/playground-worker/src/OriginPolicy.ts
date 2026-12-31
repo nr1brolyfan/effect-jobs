@@ -46,9 +46,11 @@ export const make = (props: Config): Policy => {
   const resolve = (requestOrigin: string) =>
     Option.getOrUndefined(Array.findFirst(allowed, (origin) => origin === requestOrigin))
 
+  const matches: Policy["matches"] = (requestOrigin, suppliedOrigin) =>
+    resolve(requestOrigin) !== undefined && suppliedOrigin === requestOrigin
+
   return {
     resolve,
-    matches: (requestOrigin, suppliedOrigin) =>
-      resolve(requestOrigin) !== undefined && suppliedOrigin === requestOrigin
+    matches
   }
 }

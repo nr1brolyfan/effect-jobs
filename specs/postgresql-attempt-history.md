@@ -1,9 +1,9 @@
-# Run events and attempt history — alpha.7
+# Run events and attempt history — 0.2.0
 
 History is part of the [execution protocol](execution.md) across stores.
 PostgreSQL installs `ej_events` with the [application migration](postgresql-jobs.md).
 For the earlier opt-in relation and its retention rules use the
-[alpha.6 attempt history contract](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/postgresql-attempt-history.md).
+[pre-rewrite attempt history contract](https://github.com/nr1brolyfan/effect-jobs/blob/ebe1ae9956c9b8f4256440cd9fea120ab1f99871/specs/postgresql-attempt-history.md).
 
 ## How to read an attempt
 

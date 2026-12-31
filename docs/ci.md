@@ -35,6 +35,30 @@ scripts, applications and examples:
 - Branch with `Match.exhaustive`, `Boolean.match`, `Option.match` or
   `Result.match`. For effects, use `Effect.matchEffect`, `Effect.when`
   or a more specific combinator. Avoid `if`, `switch` and ternaries.
+- `effect-jobs/no-manual-tag-comparison` rejects direct equality and inequality
+  checks on `_tag`. Use `Match.tag` with `Match.exhaustive` or the enum's
+  `$match` for branching. For a predicate, prefer `$is`, `Option.isSome`,
+  `Exit.isFailure` or `Predicate.isTagged`. Reads for telemetry and projections
+  are allowed. Validate untrusted data with `Schema` before matching.
+- `effect-jobs/no-manual-tag-construction` rejects object literals with a
+  string or template literal `_tag`. Use `Data.taggedEnum` constructors,
+  `Data.TaggedError`, `Schema.TaggedError` or a schema constructor.
+  Patterns in `Match.when` and assertion matchers can contain literal tags.
+  `effect-jobs/no-manual-tagged-union` warns on unions with distinct inline
+  literal tags. Use `Data.TaggedEnum` or `Schema.TaggedUnion`. CI denies warnings.
+
+  ```ts
+  type Decision = Data.TaggedEnum<{ Stop: {}; After: { readonly delay: number } }>
+  const Decision = Data.taggedEnum<Decision>()
+  const later = Decision.After({ delay: 500 })
+  const isDelayed = Decision.$is("After")
+  ```
+
+- `effect-jobs/no-catch-tag` requires `catchTags` for `Effect`, `Stream` and
+  `HttpClient`, including single-case recovery. Use
+  `Effect.catchTags({ NotFound: recover })` and add other keys as needed.
+  Multiple keys can share a named handler. `Layer` and `Channel` only expose
+  the singular form in the pinned Effect version.
 - Use `const`, immutable updates, `Array`, `Record`, `String` and `Number`
   from Effect. Use `Effect.forEach` for effectful iteration, `Effect.whileLoop`
   for repeated work and `Ref` for shared state. Check behavior on sparse
@@ -56,6 +80,25 @@ scripts, applications and examples:
 - Import Effect modules by namespace, e.g. `import * as Effect from "effect/Effect"`.
   The language service setting `namespaceImportPackages: ["effect"]` selects
   the package for the `effecttsgo/prefer-namespace-import` lint rule.
+- Use Drizzle builders for queries and projections. `effect-jobs/no-raw-sql`
+  checks SQL tags, `sql.raw`, SQL client `unsafe` calls, and common SQL
+  statement literals. Justify dialect-specific expressions, migration DDL
+  and fault injection at the statement. A literal migration array counts as
+  one batch. Keep registered statement bytes unchanged.
+- Define methods and Effect programs as local constants before assembling
+  an object. `effect-jobs/no-inline-object-implementation` checks object
+  definitions, returned objects and service constructors such as `Store.of`
+  and `Layer.succeed`. Keep callbacks local to combinators such as
+  `Option.match`. Use the service's field type when a parameter needs context:
+
+  ```ts
+  const examine: Service["examine"] = Effect.fnUntraced(function* (id) {
+    return yield* storage.read(id)
+  })
+
+  return { examine }
+  ```
+
 - Use the source extension (`.ts` or `.tsx`) for relative TypeScript imports.
   The compiler rewrites runtime paths during emit. `scripts/Declarations.ts`
   aligns relative declaration imports with the JavaScript shipped in `dist`.
@@ -202,6 +245,7 @@ adjacent receipts throughout:
 
 ```sh
 bun run qualify:postgresql:installed
+bun run qualify:sqlite:installed
 ALCHEMY_TEST_DEV=true sh examples/cloudflare-do-sqlite/Run.sh "$EFFECT_JOBS_ARCHIVE"
 ```
 
