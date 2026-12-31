@@ -15,7 +15,7 @@ import * as DurableDeferred from "effect/workflow/DurableDeferred"
 import * as Workflow from "effect/workflow/Workflow"
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine"
 import { access, type Client } from "./core/Client.ts"
-import { Invalid, StorageError, type SubmitError, type RunFailed } from "./core/Errors.ts"
+import { Invalid, StorageError, type RunFailed } from "./core/Errors.ts"
 import * as Handle from "./core/Handle.ts"
 import type * as Job from "./core/Job.ts"
 import { transaction } from "./core/Jobs.ts"
@@ -57,46 +57,6 @@ const cancellations = Metric.counter("effect_jobs_workflow_cancellation_failures
 const failures = Metric.counter("effect_jobs_workflow_delivery_failures_total", { incremental: true })
 const delivered = Metric.counter("effect_jobs_workflow_delivered_total", { incremental: true })
 
-// A response lost after COMMIT can leave the workflow without its activity
-// result. Only adopt the exact provisional ID and token on a fresh transaction.
-const register = <J extends Job.Contract>(
-  job: J,
-  token: string,
-  storage: Service,
-  submit: Effect.Effect<Handle.Of<J>, SubmitError, Client | J["input"]["EncodingServices"]>
-) =>
-  Effect.gen(function* () {
-    const provisional = yield* Ref.make(Option.none<string>())
-
-    const body = submit.pipe(
-      Effect.map((run) => run.id),
-      Effect.tap((id) => Ref.set(provisional, Option.some(id)))
-    )
-
-    return yield* transaction(body).pipe(
-      Effect.catchTags({
-        StorageError: Effect.fnUntraced(function* (error) {
-          const candidate = Option.filter(yield* Ref.get(provisional), () => error.outcome === "Unknown")
-
-          return yield* Option.match(candidate, {
-            onNone: () => Effect.fail(error),
-            onSome: Effect.fnUntraced(function* (id: string) {
-              const row = yield* Effect.option(storage.read({ name: job.name, version: job.version, id }))
-
-              return yield* Option.match(
-                Option.filter(row, (value) => value.details.signal === token),
-                {
-                  onNone: () => Effect.fail(error),
-                  onSome: (value) => Effect.succeed(value.id)
-                }
-              )
-            })
-          })
-        })
-      })
-    )
-  })
-
 /**
  * One stable step per logical operation. Only submission is an activity. The
  * deferred stores the complete encoded outcome, so replay needs no live job.
@@ -119,21 +79,26 @@ export const execute = Effect.fnUntraced(function* <J extends Job.Contract>(
   const deferred = receipt(name)
   const token = yield* DurableDeferred.token(deferred)
 
+  // A replay can find an existing run. Only this step's exact pin confirms registration.
+  const verify = (id: string) =>
+    client.storage
+      .read({ name: job.name, version: job.version, id })
+      .pipe(Effect.map((row) => row.id === id && row.details.signal === token))
+
   const submit = Activity.idempotencyKey(name).pipe(
     Effect.flatMap((key) =>
-      register(
-        job,
-        token,
-        client.storage,
-        Handle.submit(job, args[0], { ...args[1], key }, Option.some(token))
+      Handle.submit(job, args[0], { ...args[1], key }, Option.some(token)).pipe(
+        Effect.map((run) => run.id),
+        transaction({ verify })
       )
     ),
     Effect.mapError(
-      (error: SubmitError) =>
+      (error) =>
         new SubmissionFailed({
           step,
           reason: Match.value(error).pipe(
             Match.tag("StorageError", (e) => e.outcome),
+            Match.tag("NotFound", () => "Unknown" as const),
             Match.orElse((e) => e._tag)
           )
         })

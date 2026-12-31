@@ -304,6 +304,59 @@ export const suite = <Failure>(check: Test<Failure>) => {
     }
   )
 
+  it.live("rejects a captured jobs frame after the body closes but before the driver commits", () =>
+    check(
+      "closed-frame",
+      Effect.gen(function* () {
+        const client = yield* Jobs.Client
+
+        // The prepare observer runs with the driver transaction still active.
+        yield* client.storage.transaction(Effect.context<Jobs.Client>(), (captured) =>
+          Effect.gen(function* () {
+            const late = Jobs.transaction(Effect.void).pipe(Effect.provideContext(captured))
+            const exit = yield* Effect.exit(late)
+            assert.ok(Exit.isFailure(exit))
+
+            expect(exit.cause.reasons).toMatchObject([
+              { _tag: "Fail", error: { _tag: "TransactionRequired", reason: "ended" } }
+            ])
+          })
+        )
+      })
+    )
+  )
+
+  it.live("interrupts a scoped savepoint before closing the outer transaction", () =>
+    check(
+      "scoped-savepoint",
+      Effect.gen(function* () {
+        const entered = yield* Deferred.make<void>()
+
+        const nested = Jobs.transaction(
+          Effect.gen(function* () {
+            yield* Work.submit(2)
+            yield* Deferred.succeed(entered, undefined)
+
+            return yield* Effect.never
+          })
+        )
+
+        const body = Effect.gen(function* () {
+          yield* Work.submit(1)
+          const child = yield* Effect.forkScoped(nested)
+
+          return yield* Fiber.join(child)
+        })
+
+        const parent = yield* Effect.forkChild(Jobs.transaction(Effect.scoped(body)))
+        yield* Deferred.await(entered)
+        yield* Fiber.interrupt(parent)
+        expect(Exit.hasInterrupts(yield* Fiber.await(parent))).toBe(true)
+        expect(yield* Stream.runCollect((yield* Jobs.Admin).runs())).toEqual([])
+      })
+    )
+  )
+
   it.live("refuses a concurrent savepoint rollback and closes inherited transaction contexts", () =>
     check(
       "isolation",

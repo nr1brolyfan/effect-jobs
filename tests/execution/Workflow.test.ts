@@ -1,6 +1,7 @@
 import { inspect } from "node:util"
 import { assert, expect, it } from "@effect/vitest"
 import * as Arr from "effect/Array"
+import * as Cause from "effect/Cause"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -491,29 +492,25 @@ it.effect("expires a parked step and compensates once after a failed workflow", 
   }).pipe(Effect.provide(layer))
 )
 
+const lost = new Jobs.StorageError({ operation: "transaction", outcome: "Unknown", reason: "Connection" })
+
+const loseReply = (failure = () => Cause.fail(lost)) =>
+  Effect.updateService(Jobs.Client, (client) => {
+    const transaction: (typeof client.storage)["transaction"] = (body, prepared) =>
+      client.storage.transaction(body, prepared).pipe(Effect.andThen(() => Effect.failCause(failure())))
+
+    return { ...client, storage: { ...client.storage, transaction } }
+  })
+
 it.effect("reconciles an unacknowledged submission without running the activity twice", () =>
   Effect.gen(function* () {
-    const client = yield* Jobs.Client
     const submissions = MutableRef.make(0)
 
-    const transaction: (typeof client.storage)["transaction"] = (body) =>
-      client.storage.transaction(body).pipe(
-        Effect.andThen(() => {
-          MutableRef.getAndIncrement(submissions)
+    const failure = () => {
+      MutableRef.increment(submissions)
 
-          return Effect.fail(
-            new Jobs.StorageError({ operation: "transaction", outcome: "Unknown", reason: "Connection" })
-          )
-        })
-      )
-
-    const offline = {
-      ...client,
-      storage: {
-        ...client.storage,
-        transaction
-      }
-    } satisfies Jobs.Client["Service"]
+      return Cause.fail(lost)
+    }
 
     yield* Effect.gen(function* () {
       const execution = yield* start(9)
@@ -523,7 +520,119 @@ it.effect("reconciles an unacknowledged submission without running the activity 
       expect(yield* Process.execute({ id: 9 })).toBe(10)
       expect(MutableRef.get(submissions)).toBe(1)
       expect(yield* rows).toHaveLength(1)
-    }).pipe(Effect.provide(register), Effect.provideService(Jobs.Client, offline))
+    }).pipe(Effect.provide(register), loseReply(failure))
+  }).pipe(Effect.provide(layer))
+)
+
+it.effect("cancels the confirmed job when interrupted during registration verification", () =>
+  Effect.gen(function* () {
+    const client = yield* Jobs.Client
+    const entered = yield* Deferred.make<void>()
+    const proceed = yield* Deferred.make<void>()
+
+    const read: (typeof client.storage)["read"] = (address) =>
+      Deferred.succeed(entered, undefined).pipe(
+        Effect.andThen(Deferred.await(proceed)),
+        Effect.andThen(client.storage.read(address))
+      )
+
+    yield* Effect.gen(function* () {
+      const execution = yield* Process.execute({ id: 9 }, { discard: true })
+      yield* Deferred.await(entered)
+      expect((yield* rows)[0]?._tag).toBe("Queued")
+      yield* Process.interrupt(execution)
+      yield* Deferred.succeed(proceed, undefined)
+      const result = yield* wait(execution, "Complete")
+      assert.ok(Predicate.isTagged(result, "Complete"))
+      expect(Exit.hasInterrupts(result.exit)).toBe(true)
+      expect((yield* rows)[0]?._tag).toBe("Cancelled")
+      expect((yield* Jobs.drain()).started).toBe(0)
+    }).pipe(
+      Effect.provide(register),
+      loseReply(),
+      Effect.provideService(Jobs.Client, { ...client, storage: { ...client.storage, read } })
+    )
+  }).pipe(Effect.provide(layer))
+)
+
+it.effect("lets Activity retry a mixed interruption and verify the same pinned run on a lost reply", () =>
+  Effect.gen(function* () {
+    const client = yield* Jobs.Client
+    const attempts = MutableRef.make(0)
+    const reads = MutableRef.make<ReadonlyArray<number>>([])
+
+    const failure = () =>
+      Match.value(MutableRef.getAndIncrement(attempts)).pipe(
+        Match.when(0, () => Cause.combine(Cause.fail(lost), Cause.interrupt())),
+        Match.orElse(() => Cause.fail(lost))
+      )
+
+    const read: (typeof client.storage)["read"] = (address) =>
+      client.storage
+        .read(address)
+        .pipe(
+          Effect.tap(() => Effect.sync(() => MutableRef.update(reads, Arr.append(MutableRef.get(attempts)))))
+        )
+
+    yield* Effect.gen(function* () {
+      const execution = yield* Process.execute({ id: 9 }, { discard: true })
+
+      // The activity runs in another fiber. Advance time only once its retry is scheduled.
+      const clock = yield* TestClock.testClockWith(Effect.succeed)
+
+      yield* Effect.repeat(Effect.yieldNow, {
+        until: () => clock.stateUnsafe().sleeps.length > 0,
+        times: 1000
+      })
+
+      const [retry] = clock.stateUnsafe().sleeps
+      assert.ok(retry)
+
+      yield* TestClock.setTime(retry[0])
+      yield* wait(execution, "Suspended")
+      expect(MutableRef.get(reads)).toEqual([2])
+      expect(yield* rows).toHaveLength(1)
+      yield* Jobs.drain()
+      yield* WorkflowJob.dispatch()
+      yield* wait(execution, "Complete")
+      expect(yield* Process.execute({ id: 9 })).toBe(10)
+    }).pipe(
+      Effect.provide(register),
+      loseReply(failure),
+      Effect.provideService(Jobs.Client, { ...client, storage: { ...client.storage, read } })
+    )
+  }).pipe(Effect.provide(layer))
+)
+
+it.effect.each(["id", "token", "missing"] as const)("refuses invalid registration evidence: %s", (mismatch) =>
+  Effect.gen(function* () {
+    const client = yield* Jobs.Client
+
+    const read: (typeof client.storage)["read"] = (address) =>
+      Match.value(mismatch).pipe(
+        Match.when("missing", () => Effect.fail(new Jobs.NotFound())),
+        Match.when("id", () =>
+          Effect.map(client.storage.read(address), (row) => ({
+            ...row,
+            id: "00000000-0000-4000-8000-000000000001"
+          }))
+        ),
+        Match.orElse(() =>
+          Effect.map(client.storage.read(address), (row) => ({
+            ...row,
+            details: { ...row.details, signal: "another-step" }
+          }))
+        )
+      )
+
+    const failure = yield* Process.execute({ id: 9 }).pipe(
+      Effect.flip,
+      Effect.provide(register),
+      loseReply(),
+      Effect.provideService(Jobs.Client, { ...client, storage: { ...client.storage, read } })
+    )
+
+    expect(failure).toBe("SubmissionFailed")
   }).pipe(Effect.provide(layer))
 )
 
